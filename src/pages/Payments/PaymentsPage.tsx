@@ -5,6 +5,7 @@ import {
   Plus, Edit2, Trash2, Search, 
   IndianRupee, X, AlertCircle, User, FileText 
 } from 'lucide-react';
+import SearchableCustomerSelect from '../../components/ui/SearchableCustomerSelect';
 
 export const PaymentsPage: React.FC = () => {
   const [payments, setPayments] = useState<Payment[]>([]);
@@ -318,18 +319,12 @@ export const PaymentsPage: React.FC = () => {
                 <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Customer Profile *
                 </label>
-                <select
-                  required
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
+                <SearchableCustomerSelect
+                  customers={customers.filter(c => c.active || c.id === customerId)}
+                  selectedId={customerId}
+                  onChange={setCustomerId}
                   disabled={!!selectedPayment}
-                  className="w-full px-4 py-2.5 rounded-xl border border-border bg-input text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-60"
-                >
-                  <option value="" disabled>Choose a customer...</option>
-                  {customers.filter(c => c.active || c.id === customerId).map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

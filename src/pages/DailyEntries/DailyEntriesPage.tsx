@@ -5,6 +5,7 @@ import {
   Plus, Edit2, Trash2, Calendar, ClipboardList, 
   User, X, AlertCircle, PlusCircle, ArrowLeft, ArrowRight
 } from 'lucide-react';
+import SearchableCustomerSelect from '../../components/ui/SearchableCustomerSelect';
 
 export const DailyEntriesPage: React.FC = () => {
   // Calendar Date (format: YYYY-MM-DD)
@@ -316,18 +317,12 @@ export const DailyEntriesPage: React.FC = () => {
                 <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Select Customer *
                 </label>
-                <select
-                  required
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                  disabled={!!selectedEntry} // Prevent changing customer for existing logs
-                  className="w-full px-4 py-2.5 rounded-xl border border-border bg-input text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-60"
-                >
-                  <option value="" disabled>Choose a customer...</option>
-                  {customers.map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}</option>
-                  ))}
-                </select>
+                <SearchableCustomerSelect
+                  customers={customers}
+                  selectedId={customerId}
+                  onChange={setCustomerId}
+                  disabled={!!selectedEntry}
+                />
               </div>
 
               {/* Quantity */}
