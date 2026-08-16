@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import dbService from '../../services/db';
 import type { Customer, DailyEntry, Payment } from '../../types';
+import { compareCustomerNames } from '../../utils/sortUtils';
 import { 
   Search, Edit2, Trash2, CheckCircle2, XCircle, 
   MapPin, Phone, ArrowRight, UserPlus, X,
@@ -282,7 +283,7 @@ export const CustomersPage: React.FC = () => {
     if (statusFilter === 'active') return matchesSearch && c.active;
     if (statusFilter === 'inactive') return matchesSearch && !c.active;
     return matchesSearch;
-  });
+  }).sort((a, b) => compareCustomerNames(a.name, b.name));
 
   return (
     <>

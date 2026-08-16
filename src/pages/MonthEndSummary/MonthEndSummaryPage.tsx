@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import dbService from '../../services/db';
 import type { Customer, DailyEntry, Payment } from '../../types';
+import { compareCustomerNames } from '../../utils/sortUtils';
 import { Calculator, Printer, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface CustomerSummaryRow {
@@ -130,7 +131,7 @@ export const MonthEndSummaryPage: React.FC = () => {
       }
     });
 
-    return rows.sort((a, b) => a.name.localeCompare(b.name));
+    return rows.sort((a, b) => compareCustomerNames(a.name, b.name));
   }, [customers, entries, payments, selectedYear, selectedMonth]);
 
   // Grand totals

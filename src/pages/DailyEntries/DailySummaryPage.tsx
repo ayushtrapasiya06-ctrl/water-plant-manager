@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import dbService from '../../services/db';
 import type { Customer, DailyEntry } from '../../types';
+import { compareCustomerNames } from '../../utils/sortUtils';
 import { Calendar, Search, Printer, ArrowLeft, ArrowRight, BookOpen } from 'lucide-react';
 
 interface GroupedCustomerEntry {
@@ -75,7 +76,7 @@ export const DailySummaryPage: React.FC = () => {
       });
     });
 
-    return result.sort((a, b) => a.customerName.localeCompare(b.customerName));
+    return result.sort((a, b) => compareCustomerNames(a.customerName, b.customerName));
   }, [entries, customers]);
 
   // Filter grouped results by search query

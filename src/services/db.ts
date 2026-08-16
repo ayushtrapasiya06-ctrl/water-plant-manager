@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase/config';
 import type { Customer, DailyEntry, Payment, Settings } from '../types';
+import { compareCustomerNames } from '../utils/sortUtils';
 
 export interface IDbService {
   isMock: boolean;
@@ -265,7 +266,7 @@ class MockDbService implements IDbService {
   async getCustomers(): Promise<Customer[]> {
     await delay(MOCK_DELAY);
     const list = this.getStorageItem<Customer[]>('wpm_customers', []);
-    return list.sort((a, b) => a.name.localeCompare(b.name));
+    return list.sort((a, b) => compareCustomerNames(a.name, b.name));
   }
 
   async createCustomer(customer: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>): Promise<Customer> {
@@ -426,7 +427,7 @@ class FirebaseDbService implements IDbService {
         updatedAt: data.updatedAt?.toDate?.()?.toISOString() || data.updatedAt || new Date().toISOString()
       });
     });
-    return list.sort((a, b) => a.name.localeCompare(b.name));
+    return list.sort((a, b) => compareCustomerNames(a.name, b.name));
   }
 
   async createCustomer(customer: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>): Promise<Customer> {

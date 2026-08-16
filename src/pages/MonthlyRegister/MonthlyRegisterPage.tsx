@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import dbService from '../../services/db';
 import type { Customer, DailyEntry } from '../../types';
+import { compareCustomerNames } from '../../utils/sortUtils';
 import { Printer, RefreshCw, Table, ChevronLeft, ChevronRight, CheckCircle, Save } from 'lucide-react';
 
 export const MonthlyRegisterPage: React.FC = () => {
@@ -59,7 +60,9 @@ export const MonthlyRegisterPage: React.FC = () => {
           .map(e => e.customerId)
       );
 
-      const toShow = customersData.filter(c => activeCustomers.some(ac => ac.id === c.id) || hasEntriesThisMonth.has(c.id));
+      const toShow = customersData
+        .filter(c => activeCustomers.some(ac => ac.id === c.id) || hasEntriesThisMonth.has(c.id))
+        .sort((a, b) => compareCustomerNames(a.name, b.name));
       setCustomers(toShow);
 
       // Populate grid state from loaded entries
