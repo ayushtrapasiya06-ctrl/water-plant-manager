@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import dbService from '../../services/db';
 import type { Customer, DailyEntry } from '../../types';
-import { Printer, RefreshCw, Table, ChevronLeft, ChevronRight } from 'lucide-react';
+import { CustomMonthlyRegister } from './CustomMonthlyRegister';
+import { Printer, RefreshCw, Table, ChevronLeft, ChevronRight, FileSpreadsheet } from 'lucide-react';
 
 export const MonthlyRegisterPage: React.FC = () => {
   const today = new Date();
+  const [activeTab, setActiveTab] = useState<'custom' | 'standard'>('custom');
   const [selectedYear, setSelectedYear] = useState<number>(today.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(today.getMonth()); // 0-indexed
 
@@ -149,16 +151,52 @@ export const MonthlyRegisterPage: React.FC = () => {
           <p className="text-sm text-muted-foreground">Replicates physical day-wise register notebooks</p>
         </div>
 
-        <div className="flex gap-2">
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-border bg-card hover:bg-secondary text-foreground text-sm font-semibold shadow-sm transition-all"
-          >
-            <Printer className="w-4 h-4" />
-            <span>Print Register</span>
-          </button>
+        {/* Tab Switcher & Print Button */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex p-1 rounded-xl bg-secondary/60 border border-border">
+            <button
+              onClick={() => setActiveTab('custom')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-all ${
+                activeTab === 'custom'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Custom Monthly Register</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('standard')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-all ${
+                activeTab === 'standard'
+                  ? 'bg-primary text-primary-foreground shadow-sm'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Table className="w-3.5 h-3.5" />
+              <span>Standard Register View</span>
+            </button>
+          </div>
+
+          {activeTab === 'standard' && (
+            <button
+              onClick={handlePrint}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-border bg-card hover:bg-secondary text-foreground text-sm font-semibold shadow-sm transition-all"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Print Register</span>
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Main Tab Content */}
+      {activeTab === 'custom' ? (
+        <CustomMonthlyRegister />
+      ) : (
+        <>
+
 
       {/* Date Selectors (Hidden during print) */}
       <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-card border border-border/80 shadow-sm no-print">
@@ -334,6 +372,8 @@ export const MonthlyRegisterPage: React.FC = () => {
       <div className="p-4 rounded-xl bg-primary/5 border border-primary/10 text-xs text-muted-foreground no-print">
         <span>Note: On screens with multiple customers, the Customer Name column stays frozen on the left for easy reading. The sheet supports horizontal scrolling.</span>
       </div>
+        </>
+      )}
     </div>
   );
 };

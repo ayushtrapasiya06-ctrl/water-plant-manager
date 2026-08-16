@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import dbService from '../../services/db';
-import type { Customer } from '../../types';
+import type { Customer, DailyEntry, Payment } from '../../types';
 import { 
   Search, Edit2, Trash2, CheckCircle2, XCircle, 
-  MapPin, Phone, FileText, ArrowRight, UserPlus, X
+  MapPin, Phone, ArrowRight, UserPlus, X,
+  Printer, History, Clock, Plus
 } from 'lucide-react';
 
 export const CustomersPage: React.FC = () => {
@@ -20,6 +21,27 @@ export const CustomersPage: React.FC = () => {
   
   // Details Drawer State
   const [detailsCustomer, setDetailsCustomer] = useState<Customer | null>(null);
+  const [customerEntries, setCustomerEntries] = useState<DailyEntry[]>([]);
+  const [customerPayments, setCustomerPayments] = useState<Payment[]>([]);
+  const [isDrawerLoading, setIsDrawerLoading] = useState(false);
+  const [plantName, setPlantName] = useState('Krishna Water Supply');
+
+  // Drawer Entry Form Fields
+  const [entryType, setEntryType] = useState<'delivery' | 'payment'>('delivery');
+  const [entryDate, setEntryDate] = useState(new Date().toISOString().split('T')[0]);
+  const [entryQty, setEntryQty] = useState<number | ''>('');
+  const [entryAmt, setEntryAmt] = useState<number | ''>('');
+  const [entryNotes, setEntryNotes] = useState('');
+  const [isAddingEntry, setIsAddingEntry] = useState(false);
+  const [entryError, setEntryError] = useState<string | null>(null);
+
+  // Print Configuration
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
+  const [printRange, setPrintRange] = useState<'all' | 'current_month' | 'custom'>('current_month');
+  const [printStartDate, setPrintStartDate] = useState(
+    new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]
+  );
+  const [printEndDate, setPrintEndDate] = useState(new Date().toISOString().split('T')[0]);
 
   // Form Fields
   const [name, setName] = useState('');
@@ -32,6 +54,116 @@ export const CustomersPage: React.FC = () => {
   useEffect(() => {
     loadCustomers();
   }, []);
+
+  const loadCustomerDetails = async (customerId: string) => {
+    setIsDrawerLoading(true);
+    try {
+      try {
+        const settings = await dbService.getSettings();
+        if (settings && settings.plantName) {
+          setPlantName(settings.plantName);
+        }
+      } catch (e) {
+        console.error("Error loading settings:", e);
+      }
+
+      const [entries, payments] = await Promise.all([
+        dbService.getEntries(),
+        dbService.getPayments()
+      ]);
+
+      const filteredEntries = entries.filter(e => e.customerId === customerId);
+      const filteredPayments = payments.filter(p => p.customerId === customerId);
+
+      setCustomerEntries(filteredEntries);
+      setCustomerPayments(filteredPayments);
+    } catch (err) {
+      console.error("Error loading customer details:", err);
+    } finally {
+      setIsDrawerLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (detailsCustomer) {
+      loadCustomerDetails(detailsCustomer.id);
+      setEntryType('delivery');
+      setEntryDate(new Date().toISOString().split('T')[0]);
+      setEntryQty('');
+      setEntryAmt('');
+      setEntryNotes('');
+      setEntryError(null);
+      setIsPrintOpen(false);
+    }
+  }, [detailsCustomer]);
+
+  const handleCreateDrawerEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailsCustomer) return;
+    setEntryError(null);
+    setIsAddingEntry(true);
+
+    try {
+      if (entryType === 'delivery') {
+        const qty = Number(entryQty);
+        if (!qty || qty <= 0) {
+          setEntryError('Please enter a valid bottle quantity greater than 0.');
+          setIsAddingEntry(false);
+          return;
+        }
+        await dbService.createEntry({
+          customerId: detailsCustomer.id,
+          quantity: qty,
+          date: entryDate,
+          notes: entryNotes.trim()
+        });
+        setEntryQty('');
+      } else {
+        const amt = Number(entryAmt);
+        if (!amt || amt <= 0) {
+          setEntryError('Please enter a valid payment amount greater than 0.');
+          setIsAddingEntry(false);
+          return;
+        }
+        await dbService.createPayment({
+          customerId: detailsCustomer.id,
+          amount: amt,
+          date: entryDate,
+          notes: entryNotes.trim()
+        });
+        setEntryAmt('');
+      }
+
+      setEntryNotes('');
+      await loadCustomerDetails(detailsCustomer.id);
+    } catch (err) {
+      console.error(err);
+      setEntryError('Failed to record entry. Please try again.');
+    } finally {
+      setIsAddingEntry(false);
+    }
+  };
+
+  const handleDeleteDrawerEntry = async (id: string, type: 'delivery' | 'payment') => {
+    if (!window.confirm(`Are you sure you want to delete this ${type === 'delivery' ? 'delivery' : 'payment'} entry?`)) {
+      return;
+    }
+    
+    try {
+      if (type === 'delivery') {
+        await dbService.deleteEntry(id);
+      } else {
+        await dbService.deletePayment(id);
+      }
+      
+      if (detailsCustomer) {
+        await loadCustomerDetails(detailsCustomer.id);
+      }
+    } catch (err) {
+      console.error(err);
+      alert('Failed to delete entry.');
+    }
+  };
 
   const loadCustomers = async () => {
     setIsLoading(true);
@@ -153,7 +285,8 @@ export const CustomersPage: React.FC = () => {
   });
 
   return (
-    <div className="space-y-6">
+    <>
+      <div className="space-y-6 no-print">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
@@ -245,7 +378,8 @@ export const CustomersPage: React.FC = () => {
           {filteredCustomers.map((customer) => (
             <div 
               key={customer.id} 
-              className={`p-6 rounded-2xl bg-card border shadow-sm flex flex-col justify-between transition-all duration-200 hover:shadow-md hover:border-primary/20 group
+              onClick={() => setDetailsCustomer(customer)}
+              className={`cursor-pointer p-6 rounded-2xl bg-card border shadow-sm flex flex-col justify-between transition-all duration-200 hover:shadow-md hover:border-primary/20 group
                 ${!customer.active ? 'border-border/60 opacity-75' : 'border-border/80'}
               `}
             >
@@ -256,7 +390,10 @@ export const CustomersPage: React.FC = () => {
                     {customer.name}
                   </h3>
                   <button 
-                    onClick={() => toggleActiveStatusDirectly(customer)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleActiveStatusDirectly(customer);
+                    }}
                     className="shrink-0"
                     title={customer.active ? 'Click to make Inactive' : 'Click to make Active'}
                   >
@@ -294,7 +431,10 @@ export const CustomersPage: React.FC = () => {
               {/* Action Buttons */}
               <div className="flex gap-2 pt-4 border-t border-border/80 mt-2">
                 <button
-                  onClick={() => setDetailsCustomer(customer)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDetailsCustomer(customer);
+                  }}
                   className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-secondary text-muted-foreground hover:text-foreground text-xs font-semibold transition-colors"
                 >
                   <span>Quick View</span>
@@ -302,7 +442,10 @@ export const CustomersPage: React.FC = () => {
                 </button>
                 
                 <button
-                  onClick={() => handleOpenEdit(customer)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenEdit(customer);
+                  }}
                   className="p-2 rounded-xl border border-border hover:bg-secondary hover:text-primary text-muted-foreground transition-colors"
                   title="Edit Customer"
                 >
@@ -310,7 +453,10 @@ export const CustomersPage: React.FC = () => {
                 </button>
 
                 <button
-                  onClick={() => handleDelete(customer)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDelete(customer);
+                  }}
                   className="p-2 rounded-xl border border-border hover:bg-rose-50 hover:text-rose-500 text-muted-foreground transition-colors"
                   title="Soft Delete"
                 >
@@ -450,106 +596,721 @@ export const CustomersPage: React.FC = () => {
       )}
 
       {/* Customer Quick View Drawer */}
-      {detailsCustomer && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-sm animate-fadeIn">
-          <div 
-            className="absolute inset-0" 
-            onClick={() => setDetailsCustomer(null)}
-          />
-          <div className="w-full max-w-md bg-card border-l border-border h-full z-10 shadow-2xl flex flex-col justify-between animate-slideLeft">
-            
-            {/* Drawer Header */}
-            <div>
+      {detailsCustomer && (() => {
+        const totalBottles = customerEntries.reduce((sum, e) => sum + e.quantity, 0);
+        const totalBilled = totalBottles * detailsCustomer.bottleRate;
+        const totalPaid = customerPayments.reduce((sum, p) => sum + p.amount, 0);
+        const outstandingBalance = totalBilled - totalPaid;
+
+        interface LedgerItem {
+          id: string;
+          type: 'delivery' | 'payment';
+          quantity?: number;
+          amount?: number;
+          date: string;
+          notes: string;
+          createdAt: string;
+        }
+
+        const ledgerItems: LedgerItem[] = [
+          ...customerEntries.map(e => ({
+            id: e.id,
+            type: 'delivery' as const,
+            quantity: e.quantity,
+            date: e.date,
+            notes: e.notes,
+            createdAt: e.createdAt
+          })),
+          ...customerPayments.map(p => ({
+            id: p.id,
+            type: 'payment' as const,
+            amount: p.amount,
+            date: p.date,
+            notes: p.notes,
+            createdAt: p.createdAt
+          }))
+        ];
+
+        // Sort: date descending, then createdAt descending
+        ledgerItems.sort((a, b) => {
+          const dDiff = new Date(b.date).getTime() - new Date(a.date).getTime();
+          if (dDiff !== 0) return dDiff;
+          return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+        });
+
+        const getMonthName = (dateStr: string) => {
+          const [year, month] = dateStr.split('-');
+          const date = new Date(Number(year), Number(month) - 1, 15);
+          return date.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+        };
+
+        const groupedLedger: { [month: string]: LedgerItem[] } = {};
+        ledgerItems.forEach(item => {
+          const monthStr = getMonthName(item.date);
+          if (!groupedLedger[monthStr]) {
+            groupedLedger[monthStr] = [];
+          }
+          groupedLedger[monthStr].push(item);
+        });
+
+        const uniqueMonths = Array.from(new Set(ledgerItems.map(item => getMonthName(item.date))));
+
+        return (
+          <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/40 backdrop-blur-sm animate-fadeIn">
+            <div 
+              className="absolute inset-0" 
+              onClick={() => setDetailsCustomer(null)}
+            />
+            <div className="w-full max-w-4xl bg-card border-l border-border h-full z-10 shadow-2xl flex flex-col justify-between animate-slideLeft">
+              
+              {/* Drawer Header */}
               <div className="flex items-center justify-between p-6 border-b border-border/80">
-                <h3 className="text-lg font-bold text-foreground">Customer Profile Details</h3>
-                <button
-                  onClick={() => setDetailsCustomer(null)}
-                  className="p-1 rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                <div className="flex items-center gap-3">
+                  <h3 className="text-lg font-bold text-foreground">Customer Account Ledger</h3>
+                  <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                    detailsCustomer.active ? 'bg-emerald-500/10 text-emerald-500' : 'bg-rose-500/10 text-rose-500'
+                  }`}>
+                    {detailsCustomer.active ? 'Active' : 'Inactive'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => setIsPrintOpen(true)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-secondary text-foreground text-xs font-semibold shadow-sm transition-all cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-primary" />
+                    <span>Print Ledger</span>
+                  </button>
+                  <button
+                    onClick={() => setDetailsCustomer(null)}
+                    className="p-1 rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
 
               {/* Drawer Content */}
-              <div className="p-6 space-y-6 overflow-y-auto">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <h4 className="text-xl font-bold text-foreground leading-tight">
-                      {detailsCustomer.name}
-                    </h4>
-                    <span className={`inline-block w-2.5 h-2.5 rounded-full ${detailsCustomer.active ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+              <div className="p-6 overflow-y-auto flex-1">
+                {isDrawerLoading ? (
+                  <div className="flex flex-col items-center justify-center py-24 space-y-3">
+                    <div className="w-8 h-8 border-4 border-primary border-t-transparent rounded-full animate-spin"></div>
+                    <p className="text-sm text-muted-foreground font-medium">Loading ledger data...</p>
                   </div>
-                  <p className="text-xs text-muted-foreground">ID: {detailsCustomer.id}</p>
-                </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
+                    {/* Left Panel: Profile info, Dashboard stats, Add Entry Form (col-span-2) */}
+                    <div className="lg:col-span-2 space-y-6">
+                      
+                      {/* Customer Info Card */}
+                      <div className="bg-secondary/40 border border-border/80 rounded-2xl p-5 space-y-3">
+                        <h4 className="font-bold text-foreground text-lg leading-tight">{detailsCustomer.name}</h4>
+                        <p className="text-xs text-muted-foreground -mt-2">ID: {detailsCustomer.id}</p>
+                        
+                        <div className="space-y-2.5 text-sm pt-2">
+                          {detailsCustomer.mobile && (
+                            <div className="flex items-center gap-2 text-muted-foreground">
+                              <Phone className="w-4 h-4 text-muted-foreground/75" />
+                              <span className="font-medium text-foreground">{detailsCustomer.mobile}</span>
+                            </div>
+                          )}
+                          {detailsCustomer.address && (
+                            <div className="flex items-start gap-2 text-muted-foreground">
+                              <MapPin className="w-4 h-4 text-muted-foreground/75 mt-0.5 shrink-0" />
+                              <span className="text-foreground leading-snug">{detailsCustomer.address}</span>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <span className="px-1.5 py-0.5 rounded bg-primary/10 text-primary text-xs font-bold">₹{detailsCustomer.bottleRate}</span>
+                            <span className="text-xs text-muted-foreground">Standard rate per bottle</span>
+                          </div>
+                          {detailsCustomer.notes && (
+                            <div className="text-xs border-t border-border/60 pt-2 mt-2">
+                              <span className="font-bold text-muted-foreground block mb-0.5">Notes:</span>
+                              <span className="text-foreground italic">{detailsCustomer.notes}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
 
-                <div className="space-y-4">
-                  {detailsCustomer.mobile && (
-                    <div className="flex items-start gap-3">
-                      <Phone className="w-4 h-4 text-muted-foreground mt-0.5" />
-                      <div>
-                        <p className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground leading-none">Phone Contact</p>
-                        <p className="text-sm font-semibold text-foreground mt-1">{detailsCustomer.mobile}</p>
+                      {/* Small Dashboard Grid */}
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+                          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Total Delivered</span>
+                          <h4 className="text-2xl font-black text-foreground mt-1">{totalBottles} <span className="text-xs font-normal text-muted-foreground">jars</span></h4>
+                        </div>
+                        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+                          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Total Amount</span>
+                          <h4 className="text-2xl font-black text-foreground mt-1">₹{totalBilled.toLocaleString()}</h4>
+                        </div>
+                        <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
+                          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Total Paid</span>
+                          <h4 className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">₹{totalPaid.toLocaleString()}</h4>
+                        </div>
+                        <div className={`bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between ${
+                          outstandingBalance > 0 ? 'bg-rose-500/5 border-rose-500/20' : 'bg-emerald-500/5 border-emerald-500/20'
+                        }`}>
+                          <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Outstanding</span>
+                          <h4 className={`text-2xl font-black mt-1 ${
+                            outstandingBalance > 0 ? 'text-rose-500' : 'text-emerald-600 dark:text-emerald-400'
+                          }`}>₹{outstandingBalance.toLocaleString()}</h4>
+                        </div>
+                      </div>
+
+                      {/* Quick Add Entry Form */}
+                      <div className="bg-card border border-border/80 rounded-2xl p-5 shadow-sm space-y-4">
+                        <div className="flex justify-between items-center border-b border-border/60 pb-3">
+                          <h4 className="font-bold text-foreground text-sm flex items-center gap-1.5">
+                            <Plus className="w-4 h-4 text-primary" />
+                            <span>Quick Record Log</span>
+                          </h4>
+                          
+                          {/* Toggle Switch */}
+                          <div className="flex bg-secondary p-0.5 rounded-lg text-xs font-medium">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEntryType('delivery');
+                                setEntryError(null);
+                              }}
+                              className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                                entryType === 'delivery' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'
+                              }`}
+                            >
+                              Delivery
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEntryType('payment');
+                                setEntryError(null);
+                              }}
+                              className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                                entryType === 'payment' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground'
+                              }`}
+                            >
+                              Payment
+                            </button>
+                          </div>
+                        </div>
+
+                        {entryError && (
+                          <div className="p-2.5 rounded-lg bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs font-semibold">
+                            {entryError}
+                          </div>
+                        )}
+
+                        <form onSubmit={handleCreateDrawerEntry} className="space-y-3.5">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <label className="text-[10px] font-bold text-muted-foreground uppercase">Date</label>
+                              <input
+                                type="date"
+                                required
+                                value={entryDate}
+                                onChange={(e) => setEntryDate(e.target.value)}
+                                className="w-full px-3 py-2 rounded-xl border border-border bg-input text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                              />
+                            </div>
+                            
+                            {entryType === 'delivery' ? (
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-bold text-muted-foreground uppercase">Jars Qty</label>
+                                <input
+                                  type="number"
+                                  required
+                                  min="1"
+                                  placeholder="e.g. 40"
+                                  value={entryQty}
+                                  onChange={(e) => setEntryQty(e.target.value === '' ? '' : Number(e.target.value))}
+                                  className="w-full px-3 py-2 rounded-xl border border-border bg-input text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                                />
+                              </div>
+                            ) : (
+                              <div className="space-y-1">
+                                <label className="text-[10px] font-bold text-muted-foreground uppercase">Amount (₹)</label>
+                                <input
+                                  type="number"
+                                  required
+                                  min="1"
+                                  placeholder="e.g. 1200"
+                                  value={entryAmt}
+                                  onChange={(e) => setEntryAmt(e.target.value === '' ? '' : Number(e.target.value))}
+                                  className="w-full px-3 py-2 rounded-xl border border-border bg-input text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="text-[10px] font-bold text-muted-foreground uppercase">Notes (Optional)</label>
+                            <input
+                              type="text"
+                              placeholder={entryType === 'delivery' ? 'Morning shift, helper name...' : 'Cash, UPI, GPay...'}
+                              value={entryNotes}
+                              onChange={(e) => setEntryNotes(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl border border-border bg-input text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                          </div>
+
+                          <button
+                            type="submit"
+                            disabled={isAddingEntry}
+                            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-primary text-primary-foreground font-semibold hover:shadow-md text-xs disabled:opacity-50 transition-all cursor-pointer font-bold"
+                          >
+                            {isAddingEntry && <span className="w-3.5 h-3.5 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin"></span>}
+                            <span>Record {entryType === 'delivery' ? 'Delivery' : 'Payment'}</span>
+                          </button>
+                        </form>
                       </div>
                     </div>
-                  )}
 
-                  {detailsCustomer.address && (
-                    <div className="flex items-start gap-3">
-                      <MapPin className="w-4 h-4 text-muted-foreground mt-0.5" />
-                      <div>
-                        <p className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground leading-none">Delivery Location</p>
-                        <p className="text-sm font-semibold text-foreground mt-1">{detailsCustomer.address}</p>
+                    {/* Right Panel: Scrollable Ledger grouped by Month (col-span-3) */}
+                    <div className="lg:col-span-3 flex flex-col space-y-4">
+                      <div className="flex justify-between items-center border-b border-border/60 pb-2">
+                        <h4 className="font-bold text-foreground text-sm flex items-center gap-1.5">
+                          <History className="w-4 h-4 text-muted-foreground" />
+                          <span>Ledger Transaction History</span>
+                        </h4>
+                        <span className="text-[10px] font-bold text-muted-foreground bg-secondary px-2.5 py-1 rounded-full">
+                          {ledgerItems.length} transactions
+                        </span>
                       </div>
-                    </div>
-                  )}
 
-                  <div className="flex items-start gap-3">
-                    <div className="flex items-center justify-center w-5 h-5 rounded bg-primary/10 text-primary text-xs font-bold">
-                      ₹
-                    </div>
-                    <div>
-                      <p className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground leading-none">Standard Bottle Price</p>
-                      <p className="text-sm font-semibold text-foreground mt-1">₹{detailsCustomer.bottleRate} per bottle</p>
+                      {ledgerItems.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center p-12 bg-card rounded-2xl border border-border/60 text-center min-h-[250px]">
+                          <Clock className="w-10 h-10 text-muted-foreground/30 mb-2.5" />
+                          <h5 className="font-bold text-foreground text-sm">No Ledger History</h5>
+                          <p className="text-xs text-muted-foreground max-w-xs mt-1 leading-relaxed">
+                            No deliveries or payments have been logged for this customer yet. Use the form on the left to add one.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="space-y-6 overflow-y-auto max-h-[500px] pr-1.5">
+                          {uniqueMonths.map(month => (
+                            <div key={month} className="space-y-2.5">
+                              <h5 className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground border-b border-border/40 pb-1.5 sticky top-0 bg-card py-1 z-10">
+                                {month}
+                              </h5>
+                              <div className="space-y-2">
+                                {groupedLedger[month].map(item => (
+                                  <div
+                                    key={item.id}
+                                    className={`p-3 rounded-xl border border-border/60 bg-card shadow-sm flex items-center justify-between transition-all hover:border-primary/20 ${
+                                      item.type === 'payment' ? 'border-l-4 border-l-emerald-500' : 'border-l-4 border-l-primary'
+                                    }`}
+                                  >
+                                    <div className="space-y-1 min-w-0 pr-3">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className={`text-xs font-bold ${
+                                          item.type === 'payment' ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'
+                                        }`}>
+                                          {item.type === 'delivery' ? `Delivered ${item.quantity} Jars` : `Payment Received`}
+                                        </span>
+                                        <span className="text-[10px] text-muted-foreground whitespace-nowrap">
+                                          {item.date}
+                                        </span>
+                                      </div>
+                                      
+                                      {item.type === 'delivery' && (
+                                        <p className="text-[10px] text-muted-foreground">
+                                          Rate: ₹{detailsCustomer.bottleRate} / Jar • Value: ₹{(item.quantity! * detailsCustomer.bottleRate).toLocaleString()}
+                                        </p>
+                                      )}
+                                      
+                                      {item.type === 'payment' && (
+                                        <p className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 font-mono">
+                                          Amount: ₹{item.amount?.toLocaleString()}
+                                        </p>
+                                      )}
+
+                                      {item.notes && (
+                                        <p className="text-[10px] text-muted-foreground italic truncate max-w-sm md:max-w-md">
+                                          “{item.notes}”
+                                        </p>
+                                      )}
+                                    </div>
+
+                                    <button
+                                      onClick={() => handleDeleteDrawerEntry(item.id, item.type)}
+                                      className="p-1.5 rounded-lg border border-border hover:bg-rose-50 hover:text-rose-500 text-muted-foreground/70 transition-colors shrink-0 cursor-pointer"
+                                      title={`Delete ${item.type === 'delivery' ? 'delivery' : 'payment'}`}
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
+                )}
+              </div>
 
-                  {detailsCustomer.notes && (
-                    <div className="flex items-start gap-3">
-                      <FileText className="w-4 h-4 text-muted-foreground mt-0.5" />
-                      <div>
-                        <p className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground leading-none">Internal Notes</p>
-                        <p className="text-sm text-foreground mt-1 bg-secondary/50 p-2.5 rounded-lg border border-border/40 whitespace-pre-wrap">{detailsCustomer.notes}</p>
-                      </div>
-                    </div>
-                  )}
+              {/* Drawer Actions Footer */}
+              <div className="p-6 border-t border-border/80 bg-secondary/30 flex gap-3">
+                <button
+                  onClick={() => {
+                    handleOpenEdit(detailsCustomer);
+                    setDetailsCustomer(null);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:shadow-lg hover:shadow-primary/10 text-xs transition-all text-center cursor-pointer"
+                >
+                  Edit Customer Profile
+                </button>
+                <button
+                  onClick={() => setDetailsCustomer(null)}
+                  className="px-4 py-2.5 rounded-xl border border-border text-muted-foreground hover:bg-secondary text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Close Drawer
+                </button>
+              </div>
+
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Print Ledger Custom Date Range Dialog */}
+      {isPrintOpen && detailsCustomer && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm no-print">
+          <div className="w-full max-w-md bg-card rounded-2xl border border-border shadow-2xl p-6 relative animate-zoomIn">
+            <button
+              onClick={() => setIsPrintOpen(false)}
+              className="absolute top-4 right-4 p-1.5 rounded-lg text-muted-foreground hover:bg-secondary hover:text-foreground cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <h3 className="text-lg font-bold text-foreground mb-1.5">Print Account Ledger</h3>
+            <p className="text-xs text-muted-foreground mb-4 font-normal">Choose a range to print the statement for <strong>{detailsCustomer.name}</strong></p>
+
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Select Range</label>
+                <div className="grid grid-cols-3 gap-2">
+                  <button
+                    onClick={() => setPrintRange('current_month')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      printRange === 'current_month' 
+                        ? 'border-primary bg-primary/10 text-primary' 
+                        : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
+                    }`}
+                  >
+                    Current Month
+                  </button>
+                  <button
+                    onClick={() => setPrintRange('all')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      printRange === 'all' 
+                        ? 'border-primary bg-primary/10 text-primary' 
+                        : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
+                    }`}
+                  >
+                    All Entries
+                  </button>
+                  <button
+                    onClick={() => setPrintRange('custom')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      printRange === 'custom' 
+                        ? 'border-primary bg-primary/10 text-primary' 
+                        : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
+                    }`}
+                  >
+                    Custom Range
+                  </button>
                 </div>
               </div>
-            </div>
 
-            {/* Drawer Actions Footer */}
-            <div className="p-6 border-t border-border/80 bg-secondary/30 flex gap-3">
-              <button
-                onClick={() => {
-                  handleOpenEdit(detailsCustomer);
-                  setDetailsCustomer(null);
-                }}
-                className="flex-1 py-2.5 rounded-xl bg-primary text-primary-foreground font-semibold hover:shadow-lg hover:shadow-primary/10 text-xs transition-all text-center"
-              >
-                Edit Details
-              </button>
-              <button
-                onClick={() => setDetailsCustomer(null)}
-                className="px-4 py-2.5 rounded-xl border border-border text-muted-foreground hover:bg-secondary text-xs font-semibold transition-colors"
-              >
-                Close Drawer
-              </button>
-            </div>
+              {printRange === 'custom' && (
+                <div className="grid grid-cols-2 gap-3 animate-fadeIn">
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">Start Date</label>
+                    <input
+                      type="date"
+                      value={printStartDate}
+                      onChange={(e) => setPrintStartDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-border bg-input text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-[10px] font-bold text-muted-foreground uppercase">End Date</label>
+                    <input
+                      type="date"
+                      value={printEndDate}
+                      onChange={(e) => setPrintEndDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-border bg-input text-foreground text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
+                </div>
+              )}
 
+              <div className="flex gap-3 justify-end pt-4 border-t border-border/80 mt-6 font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setIsPrintOpen(false)}
+                  className="px-4 py-2.5 rounded-xl border border-border text-muted-foreground hover:bg-secondary text-xs cursor-pointer font-bold"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPrintOpen(false);
+                    setTimeout(() => {
+                      window.print();
+                    }, 100);
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold shadow-md shadow-primary/10 hover:shadow-primary/20 text-xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Now</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
+      </div>
+
+      <PrintableLedger
+        detailsCustomer={detailsCustomer}
+        customerEntries={customerEntries}
+        customerPayments={customerPayments}
+        plantName={plantName}
+        printRange={printRange}
+        printStartDate={printStartDate}
+        printEndDate={printEndDate}
+      />
+    </>
+  );
+};
+
+// ==========================================
+// PRINT ONLY WRAPPER OUTSIDE MAIN LAYOUT
+// ==========================================
+export const PrintableLedger: React.FC<{
+  detailsCustomer: Customer | null;
+  customerEntries: DailyEntry[];
+  customerPayments: Payment[];
+  plantName: string;
+  printRange: 'all' | 'current_month' | 'custom';
+  printStartDate: string;
+  printEndDate: string;
+}> = ({
+  detailsCustomer,
+  customerEntries,
+  customerPayments,
+  plantName,
+  printRange,
+  printStartDate,
+  printEndDate
+}) => {
+  if (!detailsCustomer) return null;
+
+  interface LedgerItem {
+    id: string;
+    type: 'delivery' | 'payment';
+    quantity?: number;
+    amount?: number;
+    date: string;
+    notes: string;
+    createdAt: string;
+  }
+
+  const ledgerItems: LedgerItem[] = [
+    ...customerEntries.map(e => ({
+      id: e.id,
+      type: 'delivery' as const,
+      quantity: e.quantity,
+      date: e.date,
+      notes: e.notes,
+      createdAt: e.createdAt
+    })),
+    ...customerPayments.map(p => ({
+      id: p.id,
+      type: 'payment' as const,
+      amount: p.amount,
+      date: p.date,
+      notes: p.notes,
+      createdAt: p.createdAt
+    }))
+  ];
+
+  const getFilteredPrintItems = () => {
+    let filtered = [...ledgerItems];
+    
+    if (printRange === 'current_month') {
+      const today = new Date();
+      const currentYear = today.getFullYear();
+      const currentMonth = (today.getMonth() + 1).toString().padStart(2, '0');
+      const prefix = `${currentYear}-${currentMonth}`;
+      filtered = filtered.filter(item => item.date.startsWith(prefix));
+    } else if (printRange === 'custom') {
+      filtered = filtered.filter(item => item.date >= printStartDate && item.date <= printEndDate);
+    }
+    
+    // Sort chronological ascending (oldest to newest) for statement printout
+    return filtered.sort((a, b) => {
+      const dDiff = new Date(a.date).getTime() - new Date(b.date).getTime();
+      if (dDiff !== 0) return dDiff;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
+  };
+
+  const printItems = getFilteredPrintItems();
+  const totalJarsSupplied = printItems.filter(i => i.type === 'delivery').reduce((s, i) => s + (i.quantity || 0), 0);
+  const totalValueBilled = totalJarsSupplied * detailsCustomer.bottleRate;
+  const totalPaymentsReceived = printItems.filter(i => i.type === 'payment').reduce((s, i) => s + (i.amount || 0), 0);
+  const netBalanceOutstanding = totalValueBilled - totalPaymentsReceived;
+
+  return (
+    <div className="hidden print-only flex-col text-slate-800 bg-white p-6 w-full font-sans">
+      
+      {/* Header */}
+      <div className="text-center border-b-2 border-slate-800 pb-4 mb-6">
+        <h1 className="text-2xl font-bold uppercase tracking-wide text-slate-900">{plantName}</h1>
+        <p className="text-xs text-slate-500 uppercase tracking-wider mt-0.5">Water Distribution Account Ledger Statement</p>
+      </div>
+
+      {/* Info Block */}
+      <div className="grid grid-cols-2 gap-4 mb-6 text-sm">
+        <div className="space-y-1">
+          <h2 className="font-bold text-slate-500 text-xs tracking-wider uppercase">Statement To:</h2>
+          <p className="font-bold text-base text-slate-900">{detailsCustomer.name}</p>
+          {detailsCustomer.mobile && <p className="text-xs text-slate-700">Phone: {detailsCustomer.mobile}</p>}
+          {detailsCustomer.address && <p className="text-xs text-slate-700 leading-snug">Address: {detailsCustomer.address}</p>}
+        </div>
+        <div className="text-right space-y-1">
+          <h2 className="font-bold text-slate-500 text-xs tracking-wider uppercase">Statement Period:</h2>
+          <p className="text-xs font-bold text-slate-900">
+            {printRange === 'all' && 'All-Time Ledger'}
+            {printRange === 'current_month' && `Current Month (${new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' })})`}
+            {printRange === 'custom' && `Custom Range: ${printStartDate} to ${printEndDate}`}
+          </p>
+          <p className="text-[10px] text-slate-500 mt-2">Statement Generated On: {new Date().toLocaleString()}</p>
+        </div>
+      </div>
+
+      {/* Aggregate Stats */}
+      <div className="grid grid-cols-4 gap-2 mb-6 border border-slate-300 rounded-lg p-3 bg-slate-50/50">
+        <div className="text-center">
+          <span className="text-[10px] font-bold text-slate-500 uppercase">Jars Supplied</span>
+          <p className="text-lg font-bold mt-0.5 text-slate-900">{totalJarsSupplied}</p>
+        </div>
+        <div className="text-center border-l border-slate-300">
+          <span className="text-[10px] font-bold text-slate-500 uppercase">Billing Rate</span>
+          <p className="text-lg font-bold mt-0.5 text-slate-900">₹{detailsCustomer.bottleRate}</p>
+        </div>
+        <div className="text-center border-l border-slate-300">
+          <span className="text-[10px] font-bold text-slate-500 uppercase">Total Value Billed</span>
+          <p className="text-lg font-bold mt-0.5 text-slate-900">₹{totalValueBilled.toLocaleString()}</p>
+        </div>
+        <div className="text-center border-l border-slate-300">
+          <span className="text-[10px] font-bold text-slate-500 uppercase">Total Paid</span>
+          <p className="text-lg font-bold mt-0.5 text-slate-900">₹{totalPaymentsReceived.toLocaleString()}</p>
+        </div>
+      </div>
+
+      {/* Ledger Table */}
+      <div className="border border-slate-300 rounded-lg overflow-hidden">
+        <table className="w-full text-xs text-left border-collapse">
+          <thead>
+            <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 uppercase tracking-wider text-[10px]">
+              <th className="px-3 py-2.5 font-bold">Date</th>
+              <th className="px-3 py-2.5 font-bold">Description</th>
+              <th className="px-3 py-2.5 text-center font-bold">Jars Count</th>
+              <th className="px-3 py-2.5 text-right font-bold">Debit (Billed)</th>
+              <th className="px-3 py-2.5 text-right font-bold">Credit (Paid)</th>
+              <th className="px-3 py-2.5 text-right font-bold">Running Balance</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200">
+            {(() => {
+              let runningBal = 0;
+              
+              if (printItems.length === 0) {
+                return (
+                  <tr>
+                    <td colSpan={6} className="px-3 py-6 text-center text-slate-500 italic">
+                      No distribution or payment logs found during this range.
+                    </td>
+                  </tr>
+                );
+              }
+
+              return printItems.map((item) => {
+                let debit = 0;
+                let credit = 0;
+                let desc = '';
+                
+                if (item.type === 'delivery') {
+                  debit = (item.quantity || 0) * detailsCustomer.bottleRate;
+                  runningBal += debit;
+                  desc = `Water delivery${item.notes ? ` (${item.notes})` : ''}`;
+                } else {
+                  credit = item.amount || 0;
+                  runningBal -= credit;
+                  desc = `Payment received${item.notes ? ` (${item.notes})` : ''}`;
+                }
+
+                return (
+                  <tr key={item.id} className="hover:bg-slate-50">
+                    <td className="px-3 py-2.5 whitespace-nowrap">{item.date}</td>
+                    <td className="px-3 py-2.5">{desc}</td>
+                    <td className="px-3 py-2.5 text-center">
+                      {item.type === 'delivery' ? `${item.quantity} jars` : '-'}
+                    </td>
+                    <td className="px-3 py-2.5 text-right text-slate-800">
+                      {debit > 0 ? `₹${debit.toLocaleString()}` : '-'}
+                    </td>
+                    <td className="px-3 py-2.5 text-right text-emerald-800 font-semibold">
+                      {credit > 0 ? `₹${credit.toLocaleString()}` : '-'}
+                    </td>
+                    <td className={`px-3 py-2.5 text-right font-bold text-slate-800`}>
+                      ₹{runningBal.toLocaleString()}
+                    </td>
+                  </tr>
+                );
+              });
+            })()}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Aggregate Balance Statement Box */}
+      <div className="flex justify-end mt-5">
+        <div className="w-1/2 border border-slate-300 rounded-lg p-3 bg-slate-50 text-xs space-y-1.5">
+          <div className="flex justify-between">
+            <span className="text-slate-500 font-semibold">Total Debit (Billed):</span>
+            <span className="font-bold text-slate-900">₹{totalValueBilled.toLocaleString()}</span>
+          </div>
+          <div className="flex justify-between border-b border-slate-200 pb-1.5">
+            <span className="text-slate-500 font-semibold">Total Credit (Paid):</span>
+            <span className="font-bold text-emerald-800">₹{totalPaymentsReceived.toLocaleString()}</span>
+          </div>
+          <div className="flex justify-between font-bold text-sm text-slate-900 pt-0.5">
+            <span>Outstanding Balance Due:</span>
+            <span>₹{netBalanceOutstanding.toLocaleString()}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Signatures */}
+      <div className="mt-16 pt-8 border-t border-dashed border-slate-300 grid grid-cols-2 gap-4 text-xs font-semibold text-center text-slate-500">
+        <div>
+          <p className="border-t border-slate-300 w-48 mx-auto mt-10 pt-2 text-slate-700">Water Plant Representative</p>
+        </div>
+        <div>
+          <p className="border-t border-slate-300 w-48 mx-auto mt-10 pt-2 text-slate-700">Customer Signature</p>
+        </div>
+      </div>
 
     </div>
   );
 };
+
 export default CustomersPage;
