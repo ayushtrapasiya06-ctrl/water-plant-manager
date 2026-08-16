@@ -1,27 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import dbService from '../../services/db';
 import type { Customer, DailyEntry } from '../../types';
-import { CustomMonthlyRegister } from './CustomMonthlyRegister';
-import { Printer, RefreshCw, Table, ChevronLeft, ChevronRight, FileSpreadsheet } from 'lucide-react';
+import { Printer, RefreshCw, Table, ChevronLeft, ChevronRight, CheckCircle, Save } from 'lucide-react';
 
 export const MonthlyRegisterPage: React.FC = () => {
   const today = new Date();
-  const [activeTab, setActiveTab] = useState<'custom' | 'standard'>('custom');
   const [selectedYear, setSelectedYear] = useState<number>(today.getFullYear());
   const [selectedMonth, setSelectedMonth] = useState<number>(today.getMonth()); // 0-indexed
 
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [entries, setEntries] = useState<DailyEntry[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Month options list
+  // Matrix grid state: { [customerId]: { [day]: stringValue } }
+  const [gridValues, setGridValues] = useState<Record<string, Record<number, string>>>({});
+  // Track modified cells: Set of "customerId_day"
+  const [modifiedCells, setModifiedCells] = useState<Set<string>>(new Set());
+  const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [saveStatus, setSaveStatus] = useState<string>('');
+
+  // Matrix of input refs for Enter key vertical navigation: key format `${custIndex}_${day}`
+  const inputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
   const monthsList = [
     'January', 'February', 'March', 'April', 'May', 'June',
     'July', 'August', 'September', 'October', 'November', 'December'
   ];
 
-  // Year options list (last 3 years and next 2 years)
-  const yearsList = React.useMemo(() => {
+  const yearsList = useMemo(() => {
     const current = new Date().getFullYear();
     const list = [];
     for (let y = current - 3; y <= current + 2; y++) {
@@ -36,15 +42,16 @@ export const MonthlyRegisterPage: React.FC = () => {
 
   const loadRegisterData = async () => {
     setIsLoading(true);
+    setSaveStatus('');
     try {
       const [entriesData, customersData] = await Promise.all([
         dbService.getEntries(),
         dbService.getCustomers()
       ]);
       setEntries(entriesData);
-      // We display active customers, but also inactive customers if they have entries in this month!
-      const activeIds = new Set(customersData.filter(c => c.active).map(c => c.id));
-      
+
+      // Display active customers and inactive customers with entries in this month
+      const activeCustomers = customersData.filter(c => c.active);
       const prefix = `${selectedYear}-${(selectedMonth + 1).toString().padStart(2, '0')}`;
       const hasEntriesThisMonth = new Set(
         entriesData
@@ -52,8 +59,30 @@ export const MonthlyRegisterPage: React.FC = () => {
           .map(e => e.customerId)
       );
 
-      const toShow = customersData.filter(c => activeIds.has(c.id) || hasEntriesThisMonth.has(c.id));
+      const toShow = customersData.filter(c => activeCustomers.some(ac => ac.id === c.id) || hasEntriesThisMonth.has(c.id));
       setCustomers(toShow);
+
+      // Populate grid state from loaded entries
+      const initialGrid: Record<string, Record<number, string>> = {};
+      const monthPrefix = `${selectedYear}-${(selectedMonth + 1).toString().padStart(2, '0')}-`;
+      const monthlyEntries = entriesData.filter(e => e.date.startsWith(monthPrefix));
+
+      monthlyEntries.forEach(entry => {
+        const day = Number(entry.date.split('-')[2]);
+        if (!initialGrid[entry.customerId]) {
+          initialGrid[entry.customerId] = {};
+        }
+        const valToShow = entry.notes && isNaN(Number(entry.notes)) && entry.quantity === 0
+          ? entry.notes
+          : entry.quantity.toString();
+
+        const curr = parseValue(initialGrid[entry.customerId][day]);
+        const nextVal = curr + parseValue(valToShow);
+        initialGrid[entry.customerId][day] = nextVal > 0 ? nextVal.toString() : (valToShow || '');
+      });
+
+      setGridValues(initialGrid);
+      setModifiedCells(new Set());
     } catch (err) {
       console.error('Failed to load monthly register data:', err);
     } finally {
@@ -61,64 +90,219 @@ export const MonthlyRegisterPage: React.FC = () => {
     }
   };
 
-  // Get total days in the selected month
-  const totalDaysInMonth = React.useMemo(() => {
+  // Helper to safely parse floating point numbers or text
+  const parseValue = (val: string | number | undefined): number => {
+    if (!val) return 0;
+    if (typeof val === 'number') return isNaN(val) ? 0 : val;
+    const parsed = parseFloat(val);
+    return isNaN(parsed) ? 0 : parsed;
+  };
+
+  const formatTotal = (num: number): string => {
+    if (num === 0) return '0';
+    return (Math.round(num * 100) / 100).toString();
+  };
+
+  // Get total days in month
+  const totalDaysInMonth = useMemo(() => {
     return new Date(selectedYear, selectedMonth + 1, 0).getDate();
   }, [selectedYear, selectedMonth]);
 
-  // Matrix calculation data
-  // Structure: { [customerId]: { [day]: quantitySum } }
-  const matrixData = React.useMemo(() => {
-    const data: Record<string, Record<number, number>> = {};
-    
-    // Filter entries for the selected month and year
-    const monthPrefix = `${selectedYear}-${(selectedMonth + 1).toString().padStart(2, '0')}-`;
-    const monthlyEntries = entries.filter(e => e.date.startsWith(monthPrefix));
-
-    monthlyEntries.forEach(entry => {
-      const day = Number(entry.date.split('-')[2]);
-      if (!data[entry.customerId]) {
-        data[entry.customerId] = {};
+  // Handle cell value change (supports integers, decimals e.g. 2.5, text)
+  const handleCellChange = (customerId: string, day: number, value: string) => {
+    setGridValues(prev => ({
+      ...prev,
+      [customerId]: {
+        ...(prev[customerId] || {}),
+        [day]: value
       }
-      const currentVal = data[entry.customerId][day] || 0;
-      data[entry.customerId][day] = currentVal + entry.quantity;
+    }));
+
+    setModifiedCells(prev => {
+      const next = new Set(prev);
+      next.add(`${customerId}_${day}`);
+      return next;
     });
+  };
 
-    return data;
-  }, [entries, selectedYear, selectedMonth]);
+  // Enter Key Focus Navigation:
+  // When Enter is pressed in cell (custIndex, day), focus moves down to cell (custIndex + 1, day)
+  const handleKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement>,
+    custIndex: number,
+    day: number
+  ) => {
+    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      const targetIndex = e.shiftKey && e.key === 'Enter' ? custIndex - 1 : custIndex + 1;
+      if (targetIndex >= 0 && targetIndex < customers.length) {
+        const nextInput = inputRefs.current[`${targetIndex}_${day}`];
+        if (nextInput) {
+          nextInput.focus();
+          nextInput.select();
+        }
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (custIndex > 0) {
+        const prevInput = inputRefs.current[`${custIndex - 1}_${day}`];
+        if (prevInput) {
+          prevInput.focus();
+          prevInput.select();
+        }
+      }
+    }
+  };
 
-  // Calculate customer row totals (total bottles delivered to this customer in this month)
-  const customerTotals = React.useMemo(() => {
+  // Calculate customer row totals
+  const customerTotals = useMemo(() => {
     const totals: Record<string, number> = {};
     customers.forEach(c => {
       let sum = 0;
-      const cData = matrixData[c.id] || {};
+      const cData = gridValues[c.id] || {};
       for (let day = 1; day <= totalDaysInMonth; day++) {
-        sum += cData[day] || 0;
+        sum += parseValue(cData[day]);
       }
-      totals[c.id] = sum;
+      totals[c.id] = Math.round(sum * 100) / 100;
     });
     return totals;
-  }, [customers, matrixData, totalDaysInMonth]);
+  }, [customers, gridValues, totalDaysInMonth]);
 
-  // Calculate column daily totals (total jars delivered to all customers combined on that day)
-  const dailyTotals = React.useMemo(() => {
+  // Calculate daily column totals
+  const dailyTotals = useMemo(() => {
     const totals: Record<number, number> = {};
     for (let day = 1; day <= totalDaysInMonth; day++) {
       let sum = 0;
       customers.forEach(c => {
-        const quantity = matrixData[c.id]?.[day] || 0;
-        sum += quantity;
+        sum += parseValue(gridValues[c.id]?.[day]);
       });
-      totals[day] = sum;
+      totals[day] = Math.round(sum * 100) / 100;
     }
     return totals;
-  }, [customers, matrixData, totalDaysInMonth]);
+  }, [customers, gridValues, totalDaysInMonth]);
 
   // Grand total for the month
-  const monthlyGrandTotal = React.useMemo(() => {
-    return Object.values(customerTotals).reduce((sum, val) => sum + val, 0);
+  const monthlyGrandTotal = useMemo(() => {
+    const sum = Object.values(customerTotals).reduce((acc, val) => acc + val, 0);
+    return Math.round(sum * 100) / 100;
   }, [customerTotals]);
+
+  // Auto-save cell when focus leaves (onBlur)
+  const autoSaveCell = async (customerId: string, day: number) => {
+    const cellKey = `${customerId}_${day}`;
+    if (!modifiedCells.has(cellKey)) return;
+
+    try {
+      const monthStr = (selectedMonth + 1).toString().padStart(2, '0');
+      const dayFormatted = day.toString().padStart(2, '0');
+      const fullDate = `${selectedYear}-${monthStr}-${dayFormatted}`;
+
+      const rawVal = gridValues[customerId]?.[day] ?? '';
+      const numVal = parseValue(rawVal);
+
+      const existingForDate = entries.filter(
+        e => e.customerId === customerId && e.date === fullDate
+      );
+
+      if (existingForDate.length > 0) {
+        if (rawVal.trim() !== '' && (numVal > 0 || rawVal.length > 0)) {
+          await dbService.updateEntry(existingForDate[0].id, {
+            quantity: numVal,
+            notes: rawVal !== numVal.toString() ? rawVal : existingForDate[0].notes || ''
+          });
+          for (let i = 1; i < existingForDate.length; i++) {
+            await dbService.deleteEntry(existingForDate[i].id);
+          }
+        } else {
+          for (const ent of existingForDate) {
+            await dbService.deleteEntry(ent.id);
+          }
+        }
+      } else if (rawVal.trim() !== '' && (numVal > 0 || rawVal.length > 0)) {
+        await dbService.createEntry({
+          customerId,
+          quantity: numVal,
+          date: fullDate,
+          notes: rawVal !== numVal.toString() ? rawVal : 'Custom Register Input'
+        });
+      }
+
+      setModifiedCells(prev => {
+        const next = new Set(prev);
+        next.delete(cellKey);
+        return next;
+      });
+      setSaveStatus('Auto-saved');
+      setTimeout(() => setSaveStatus(''), 2000);
+    } catch (err) {
+      console.error('Failed to auto-save cell:', err);
+    }
+  };
+
+  // Manual save all modified entries to database
+  const saveAllChanges = async () => {
+    if (modifiedCells.size === 0) {
+      setSaveStatus('No pending changes to save');
+      setTimeout(() => setSaveStatus(''), 3000);
+      return;
+    }
+
+    setIsSaving(true);
+    setSaveStatus('Saving changes...');
+
+    try {
+      const monthStr = (selectedMonth + 1).toString().padStart(2, '0');
+      const yearMonthPrefix = `${selectedYear}-${monthStr}-`;
+
+      for (const cellKey of modifiedCells) {
+        const [customerId, dayStr] = cellKey.split('_');
+        const day = Number(dayStr);
+        const dayFormatted = day.toString().padStart(2, '0');
+        const fullDate = `${yearMonthPrefix}${dayFormatted}`;
+
+        const rawVal = gridValues[customerId]?.[day] ?? '';
+        const numVal = parseValue(rawVal);
+
+        const existingForDate = entries.filter(
+          e => e.customerId === customerId && e.date === fullDate
+        );
+
+        if (existingForDate.length > 0) {
+          if (rawVal.trim() !== '' && (numVal > 0 || rawVal.length > 0)) {
+            await dbService.updateEntry(existingForDate[0].id, {
+              quantity: numVal,
+              notes: rawVal !== numVal.toString() ? rawVal : existingForDate[0].notes || ''
+            });
+            for (let i = 1; i < existingForDate.length; i++) {
+              await dbService.deleteEntry(existingForDate[i].id);
+            }
+          } else {
+            for (const ent of existingForDate) {
+              await dbService.deleteEntry(ent.id);
+            }
+          }
+        } else if (rawVal.trim() !== '' && (numVal > 0 || rawVal.length > 0)) {
+          await dbService.createEntry({
+            customerId,
+            quantity: numVal,
+            date: fullDate,
+            notes: rawVal !== numVal.toString() ? rawVal : 'Custom Register Input'
+          });
+        }
+      }
+
+      const freshEntries = await dbService.getEntries();
+      setEntries(freshEntries);
+      setModifiedCells(new Set());
+      setSaveStatus('All changes saved successfully!');
+      setTimeout(() => setSaveStatus(''), 4000);
+    } catch (err) {
+      console.error('Failed to save register changes:', err);
+      setSaveStatus('Error saving changes. Please try again.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   const handlePrint = () => {
     window.print();
@@ -151,52 +335,34 @@ export const MonthlyRegisterPage: React.FC = () => {
           <p className="text-sm text-muted-foreground">Replicates physical day-wise register notebooks</p>
         </div>
 
-        {/* Tab Switcher & Print Button */}
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex p-1 rounded-xl bg-secondary/60 border border-border">
-            <button
-              onClick={() => setActiveTab('custom')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-all ${
-                activeTab === 'custom'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Custom Monthly Register</span>
-            </button>
+          {saveStatus && (
+            <span className={`text-xs font-medium flex items-center gap-1.5 ${saveStatus.includes('Error') ? 'text-rose-500' : 'text-emerald-500'}`}>
+              <CheckCircle className="w-3.5 h-3.5" />
+              {saveStatus}
+            </span>
+          )}
 
+          {modifiedCells.size > 0 && (
             <button
-              onClick={() => setActiveTab('standard')}
-              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg font-semibold text-xs transition-all ${
-                activeTab === 'standard'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+              onClick={saveAllChanges}
+              disabled={isSaving}
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-semibold shadow-md shadow-primary/20 hover:bg-primary/90 transition-all"
             >
-              <Table className="w-3.5 h-3.5" />
-              <span>Standard Register View</span>
-            </button>
-          </div>
-
-          {activeTab === 'standard' && (
-            <button
-              onClick={handlePrint}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-border bg-card hover:bg-secondary text-foreground text-sm font-semibold shadow-sm transition-all"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Print Register</span>
+              <Save className={`w-4 h-4 ${isSaving ? 'animate-spin' : ''}`} />
+              <span>{isSaving ? 'Saving...' : `Save Changes (${modifiedCells.size})`}</span>
             </button>
           )}
+
+          <button
+            onClick={handlePrint}
+            className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-border bg-card hover:bg-secondary text-foreground text-sm font-semibold shadow-sm transition-all"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Print Register</span>
+          </button>
         </div>
       </div>
-
-      {/* Main Tab Content */}
-      {activeTab === 'custom' ? (
-        <CustomMonthlyRegister />
-      ) : (
-        <>
-
 
       {/* Date Selectors (Hidden during print) */}
       <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl bg-card border border-border/80 shadow-sm no-print">
@@ -207,7 +373,7 @@ export const MonthlyRegisterPage: React.FC = () => {
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
-          <span className="font-bold text-foreground text-sm min-w-32 text-center">
+          <span className="font-bold text-foreground text-sm min-w-36 text-center">
             {monthsList[selectedMonth]} {selectedYear}
           </span>
           <button 
@@ -267,19 +433,19 @@ export const MonthlyRegisterPage: React.FC = () => {
       ) : customers.length === 0 ? (
         <div className="flex flex-col items-center justify-center p-12 bg-card rounded-2xl border border-border/80 text-center">
           <Table className="w-12 h-12 text-muted-foreground/30 mb-3" />
-          <h3 className="text-lg font-bold text-foreground">No Customer Entries for this Month</h3>
+          <h3 className="text-lg font-bold text-foreground">No Customers Found</h3>
           <p className="text-xs text-muted-foreground mt-1 max-w-xs">
-            There are no customers or entry records matched for {monthsList[selectedMonth]} {selectedYear}.
+            Add active customers in the Customers tab to use the register.
           </p>
         </div>
       ) : (
         <div className="bg-card border border-border/80 rounded-2xl shadow-sm overflow-hidden print-card">
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto max-h-[75vh]">
             <table className="w-full text-xs text-left border-collapse">
-              <thead>
-                <tr className="bg-secondary/40 border-b border-border/80 print:border-slate-300">
+              <thead className="sticky top-0 z-20">
+                <tr className="bg-secondary/80 backdrop-blur-md border-b border-border/80 print:border-slate-300">
                   {/* Sticky left customer column */}
-                  <th className="sticky left-0 z-10 px-4 py-3 font-bold bg-card/90 border-r border-border/80 text-foreground min-w-36 print:bg-slate-100 print:text-black">
+                  <th className="sticky left-0 z-30 px-4 py-3.5 font-extrabold bg-card border-r border-border/80 text-foreground min-w-[170px] shadow-sm print:bg-slate-100 print:text-black">
                     Customer Name
                   </th>
                   
@@ -287,14 +453,14 @@ export const MonthlyRegisterPage: React.FC = () => {
                   {[...Array(totalDaysInMonth)].map((_, index) => {
                     const day = index + 1;
                     return (
-                      <th key={day} className="px-2 py-3 text-center border-r border-border/60 text-muted-foreground min-w-8 print:text-black print:border-slate-200">
+                      <th key={day} className="px-1 py-3.5 text-center border-r border-border/60 text-foreground font-bold min-w-[64px] w-[64px] print:text-black print:border-slate-200">
                         {day}
                       </th>
                     );
                   })}
                   
                   {/* Total column */}
-                  <th className="px-3 py-3 text-right font-bold text-primary min-w-16 print:text-black">
+                  <th className="sticky right-0 z-30 px-3 py-3.5 text-right font-extrabold bg-card border-l border-border/80 text-primary min-w-[80px] print:text-black">
                     Total
                   </th>
                 </tr>
@@ -302,44 +468,65 @@ export const MonthlyRegisterPage: React.FC = () => {
 
               <tbody className="divide-y divide-border/60 print:divide-slate-200">
                 {/* Customer Rows */}
-                {customers.map((c) => {
-                  const cData = matrixData[c.id] || {};
+                {customers.map((c, custIndex) => {
+                  const cData = gridValues[c.id] || {};
                   return (
-                    <tr key={c.id} className="hover:bg-secondary/10 transition-colors print:avoid-break">
+                    <tr key={c.id} className="hover:bg-secondary/20 transition-colors print:avoid-break">
                       {/* Sticky customer name cell */}
-                      <td className="sticky left-0 z-10 px-4 py-3 font-bold bg-card border-r border-border/80 text-foreground print:bg-slate-50 print:text-black">
-                        <div className="truncate w-32" title={c.name}>
+                      <td className="sticky left-0 z-10 px-4 py-2.5 font-bold bg-card border-r border-border/80 text-foreground min-w-[170px] print:bg-slate-50 print:text-black">
+                        <div className="truncate w-36 font-semibold" title={c.name}>
                           {c.name}
                         </div>
                       </td>
 
-                      {/* Day entries */}
+                      {/* Day entries (Editable Input Boxes) */}
                       {[...Array(totalDaysInMonth)].map((_, index) => {
                         const day = index + 1;
-                        const qty = cData[day] || 0;
+                        const cellVal = cData[day] ?? '';
+                        const isModified = modifiedCells.has(`${c.id}_${day}`);
+
                         return (
-                          <td 
-                            key={day} 
-                            className={`px-1 py-3 text-center border-r border-border/40 font-mono text-[11px]
-                              ${qty > 0 ? 'text-primary font-bold print:text-black' : 'text-muted-foreground/35 print:text-slate-300'}
-                            `}
-                          >
-                            {qty > 0 ? qty : '-'}
+                          <td key={day} className="p-1 border-r border-border/40 min-w-[64px] w-[64px] text-center print:border-slate-200">
+                            {/* Input box for interactive editing, hidden during print */}
+                            <input
+                              ref={el => {
+                                inputRefs.current[`${custIndex}_${day}`] = el;
+                              }}
+                              type="text"
+                              value={cellVal}
+                              onChange={(e) => handleCellChange(c.id, day, e.target.value)}
+                              onKeyDown={(e) => handleKeyDown(e, custIndex, day)}
+                              onBlur={() => autoSaveCell(c.id, day)}
+                              onFocus={(e) => e.target.select()}
+                              placeholder="-"
+                              className={`w-full h-10 px-1 text-center font-mono text-xs font-bold rounded-lg border transition-all outline-none focus:ring-2 focus:ring-primary focus:border-primary no-print ${
+                                isModified
+                                  ? 'bg-amber-500/10 border-amber-500/50 text-amber-600 dark:text-amber-400'
+                                  : parseValue(cellVal) > 0 || (cellVal && cellVal.length > 0)
+                                  ? 'bg-primary/10 border-primary/40 text-sky-400 dark:text-sky-300 font-extrabold'
+                                  : 'bg-background/40 border-border/40 text-muted-foreground/60 hover:border-border'
+                              }`}
+                            />
+
+                            {/* Static print text */}
+                            <span className="hidden print-only font-mono text-[11px]">
+                              {cellVal || '-'}
+                            </span>
                           </td>
                         );
                       })}
 
                       {/* Row total (customer month sum) */}
-                      <td className="px-3 py-3 text-right font-extrabold text-foreground text-xs print:text-black">
-                        {customerTotals[c.id] || 0}
+                      <td className="sticky right-0 z-10 px-3 py-2.5 text-right font-extrabold text-foreground bg-card border-l border-border/80 min-w-[80px] print:text-black">
+                        {formatTotal(customerTotals[c.id] || 0)}
                       </td>
                     </tr>
                   );
                 })}
 
                 {/* Bottom Total Row */}
-                <tr className="bg-secondary/40 border-t border-border font-bold print:bg-slate-100 print:border-slate-300">
-                  <td className="sticky left-0 z-10 px-4 py-3 bg-secondary/90 border-r border-border/80 text-foreground print:bg-slate-100 print:text-black">
+                <tr className="bg-secondary/70 font-bold border-t-2 border-border print:bg-slate-100 print:border-slate-300">
+                  <td className="sticky left-0 z-10 px-4 py-3 bg-secondary border-r border-border/80 text-foreground font-black print:bg-slate-100 print:text-black">
                     Daily Plant Totals
                   </td>
 
@@ -349,17 +536,17 @@ export const MonthlyRegisterPage: React.FC = () => {
                     return (
                       <td 
                         key={day} 
-                        className={`px-1 py-3 text-center border-r border-border/40 font-mono text-[11px]
-                          ${dailySum > 0 ? 'text-primary font-bold print:text-black' : 'text-muted-foreground/35 print:text-slate-300'}
-                        `}
+                        className={`px-1 py-3 text-center border-r border-border/40 font-mono text-xs font-black min-w-[64px] w-[64px] ${
+                          dailySum > 0 ? 'text-primary print:text-black' : 'text-muted-foreground/40 print:text-slate-300'
+                        }`}
                       >
-                        {dailySum > 0 ? dailySum : '-'}
+                        {dailySum > 0 ? formatTotal(dailySum) : '-'}
                       </td>
                     );
                   })}
 
-                  <td className="px-3 py-3 text-right font-black text-primary text-xs print:text-black">
-                    {monthlyGrandTotal}
+                  <td className="sticky right-0 z-10 px-3 py-3 text-right font-black text-primary bg-secondary border-l border-border/80 text-xs print:text-black">
+                    {formatTotal(monthlyGrandTotal)}
                   </td>
                 </tr>
               </tbody>
@@ -369,11 +556,12 @@ export const MonthlyRegisterPage: React.FC = () => {
       )}
 
       {/* Printable Banner Hint */}
-      <div className="p-4 rounded-xl bg-primary/5 border border-primary/10 text-xs text-muted-foreground no-print">
-        <span>Note: On screens with multiple customers, the Customer Name column stays frozen on the left for easy reading. The sheet supports horizontal scrolling.</span>
+      <div className="p-4 rounded-xl bg-card border border-border text-xs text-muted-foreground flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 no-print">
+        <span>
+          💡 <strong>Direct Cell Editing:</strong> Type numbers or float values directly in any cell. Press <kbd className="px-1.5 py-0.5 bg-secondary text-foreground font-mono rounded border border-border text-[10px]">Enter</kbd> to jump focus down the column.
+        </span>
+        <span className="font-semibold text-primary">Total Customers: {customers.length}</span>
       </div>
-        </>
-      )}
     </div>
   );
 };
