@@ -72,9 +72,14 @@ export const CustomMonthlyRegister: React.FC = () => {
         if (!initialGrid[entry.customerId]) {
           initialGrid[entry.customerId] = {};
         }
-        // Sum existing entries if any
-        const curr = Number(initialGrid[entry.customerId][day] || 0);
-        initialGrid[entry.customerId][day] = (curr + entry.quantity).toString();
+        // If entry has a note or quantity, show quantity or note string
+        const valToShow = entry.notes && isNaN(Number(entry.notes)) && entry.quantity === 0
+          ? entry.notes
+          : entry.quantity.toString();
+
+        const curr = parseValue(initialGrid[entry.customerId][day]);
+        const nextVal = curr + parseValue(valToShow);
+        initialGrid[entry.customerId][day] = nextVal > 0 ? nextVal.toString() : (valToShow || '');
       });
 
       setGridValues(initialGrid);
@@ -86,16 +91,28 @@ export const CustomMonthlyRegister: React.FC = () => {
     }
   };
 
+  // Helper to safely parse floating point numbers or text
+  const parseValue = (val: string | number | undefined): number => {
+    if (!val) return 0;
+    if (typeof val === 'number') return isNaN(val) ? 0 : val;
+    // Extract numeric portion if float/decimal like "2.5" or "200"
+    const parsed = parseFloat(val);
+    return isNaN(parsed) ? 0 : parsed;
+  };
+
+  const formatTotal = (num: number): string => {
+    if (num === 0) return '0';
+    // Format to max 2 decimal places cleanly
+    return (Math.round(num * 100) / 100).toString();
+  };
+
   // Get total days in month
   const totalDaysInMonth = useMemo(() => {
     return new Date(selectedYear, selectedMonth + 1, 0).getDate();
   }, [selectedYear, selectedMonth]);
 
-  // Handle cell value change
+  // Handle cell value change (allows text, decimals like 2.5, numbers)
   const handleCellChange = (customerId: string, day: number, value: string) => {
-    // Only allow numbers or empty string
-    if (value !== '' && !/^\d+$/.test(value)) return;
-
     setGridValues(prev => ({
       ...prev,
       [customerId]: {
@@ -147,10 +164,9 @@ export const CustomMonthlyRegister: React.FC = () => {
       let sum = 0;
       const cData = gridValues[c.id] || {};
       for (let day = 1; day <= totalDaysInMonth; day++) {
-        const val = Number(cData[day] || 0);
-        sum += isNaN(val) ? 0 : val;
+        sum += parseValue(cData[day]);
       }
-      totals[c.id] = sum;
+      totals[c.id] = Math.round(sum * 100) / 100;
     });
     return totals;
   }, [customers, gridValues, totalDaysInMonth]);
@@ -161,18 +177,70 @@ export const CustomMonthlyRegister: React.FC = () => {
     for (let day = 1; day <= totalDaysInMonth; day++) {
       let sum = 0;
       customers.forEach(c => {
-        const val = Number(gridValues[c.id]?.[day] || 0);
-        sum += isNaN(val) ? 0 : val;
+        sum += parseValue(gridValues[c.id]?.[day]);
       });
-      totals[day] = sum;
+      totals[day] = Math.round(sum * 100) / 100;
     }
     return totals;
   }, [customers, gridValues, totalDaysInMonth]);
 
   // Grand total for the month
   const grandTotal = useMemo(() => {
-    return Object.values(customerTotals).reduce((sum, val) => sum + val, 0);
+    const sum = Object.values(customerTotals).reduce((acc, val) => acc + val, 0);
+    return Math.round(sum * 100) / 100;
   }, [customerTotals]);
+
+  // Save single cell when focus leaves (onBlur) for auto-save convenience
+  const autoSaveCell = async (customerId: string, day: number) => {
+    const cellKey = `${customerId}_${day}`;
+    if (!modifiedCells.has(cellKey)) return;
+
+    try {
+      const monthStr = (selectedMonth + 1).toString().padStart(2, '0');
+      const dayFormatted = day.toString().padStart(2, '0');
+      const fullDate = `${selectedYear}-${monthStr}-${dayFormatted}`;
+
+      const rawVal = gridValues[customerId]?.[day] ?? '';
+      const numVal = parseValue(rawVal);
+
+      const existingForDate = entries.filter(
+        e => e.customerId === customerId && e.date === fullDate
+      );
+
+      if (existingForDate.length > 0) {
+        if (rawVal.trim() !== '' && (numVal > 0 || rawVal.length > 0)) {
+          await dbService.updateEntry(existingForDate[0].id, {
+            quantity: numVal,
+            notes: rawVal !== numVal.toString() ? rawVal : existingForDate[0].notes || ''
+          });
+          for (let i = 1; i < existingForDate.length; i++) {
+            await dbService.deleteEntry(existingForDate[i].id);
+          }
+        } else {
+          for (const ent of existingForDate) {
+            await dbService.deleteEntry(ent.id);
+          }
+        }
+      } else if (rawVal.trim() !== '' && (numVal > 0 || rawVal.length > 0)) {
+        await dbService.createEntry({
+          customerId,
+          quantity: numVal,
+          date: fullDate,
+          notes: rawVal !== numVal.toString() ? rawVal : 'Custom Register Input'
+        });
+      }
+
+      setModifiedCells(prev => {
+        const next = new Set(prev);
+        next.delete(cellKey);
+        return next;
+      });
+      setSaveStatus('Auto-saved');
+      setTimeout(() => setSaveStatus(''), 2000);
+    } catch (err) {
+      console.error('Failed to auto-save cell:', err);
+    }
+  };
 
   // Save all modified entries to the database
   const saveAllChanges = async () => {
@@ -195,40 +263,37 @@ export const CustomMonthlyRegister: React.FC = () => {
         const dayFormatted = day.toString().padStart(2, '0');
         const fullDate = `${yearMonthPrefix}${dayFormatted}`;
 
-        const rawVal = gridValues[customerId]?.[day] || '';
-        const newQty = Number(rawVal) || 0;
+        const rawVal = gridValues[customerId]?.[day] ?? '';
+        const numVal = parseValue(rawVal);
 
-        // Find existing entries for this customer on this date
         const existingForDate = entries.filter(
           e => e.customerId === customerId && e.date === fullDate
         );
 
         if (existingForDate.length > 0) {
-          if (newQty > 0) {
-            // Update the first entry with the new total quantity
-            await dbService.updateEntry(existingForDate[0].id, { quantity: newQty });
-            // Delete extra entries if any
+          if (rawVal.trim() !== '' && (numVal > 0 || rawVal.length > 0)) {
+            await dbService.updateEntry(existingForDate[0].id, {
+              quantity: numVal,
+              notes: rawVal !== numVal.toString() ? rawVal : existingForDate[0].notes || ''
+            });
             for (let i = 1; i < existingForDate.length; i++) {
               await dbService.deleteEntry(existingForDate[i].id);
             }
           } else {
-            // If 0 or empty, delete all existing entries for this customer on this date
             for (const ent of existingForDate) {
               await dbService.deleteEntry(ent.id);
             }
           }
-        } else if (newQty > 0) {
-          // Create new entry
+        } else if (rawVal.trim() !== '' && (numVal > 0 || rawVal.length > 0)) {
           await dbService.createEntry({
             customerId,
-            quantity: newQty,
+            quantity: numVal,
             date: fullDate,
-            notes: 'Custom Register Input'
+            notes: rawVal !== numVal.toString() ? rawVal : 'Custom Register Input'
           });
         }
       }
 
-      // Reload fresh data from db to sync
       const freshEntries = await dbService.getEntries();
       setEntries(freshEntries);
       setModifiedCells(new Set());
@@ -272,7 +337,7 @@ export const CustomMonthlyRegister: React.FC = () => {
             </span>
           </div>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Type values into boxes. Press <kbd className="px-1.5 py-0.5 bg-secondary text-foreground font-mono rounded text-[10px] border border-border">Enter</kbd> to jump focus down to the next customer in the same day column.
+            Type integers, decimals (e.g. 2.5), or text into boxes. Press <kbd className="px-1.5 py-0.5 bg-secondary text-foreground font-mono rounded text-[10px] border border-border">Enter</kbd> to jump focus down the column.
           </p>
         </div>
 
@@ -376,7 +441,7 @@ export const CustomMonthlyRegister: React.FC = () => {
                   {[...Array(totalDaysInMonth)].map((_, index) => {
                     const day = index + 1;
                     return (
-                      <th key={day} className="px-1.5 py-3.5 text-center border-r border-border/60 text-foreground font-bold min-w-[72px] w-[72px]">
+                      <th key={day} className="px-1.5 py-3.5 text-center border-r border-border/60 text-foreground font-bold min-w-[76px] w-[76px]">
                         Date {day}
                       </th>
                     );
@@ -409,22 +474,22 @@ export const CustomMonthlyRegister: React.FC = () => {
                         const isModified = modifiedCells.has(`${c.id}_${day}`);
 
                         return (
-                          <td key={day} className="p-1 border-r border-border/40 min-w-[72px] w-[72px] text-center">
+                          <td key={day} className="p-1 border-r border-border/40 min-w-[76px] w-[76px] text-center">
                             <input
                               ref={el => {
                                 inputRefs.current[`${custIndex}_${day}`] = el;
                               }}
                               type="text"
-                              inputMode="numeric"
                               value={cellVal}
                               onChange={(e) => handleCellChange(c.id, day, e.target.value)}
                               onKeyDown={(e) => handleKeyDown(e, custIndex, day)}
+                              onBlur={() => autoSaveCell(c.id, day)}
                               onFocus={(e) => e.target.select()}
                               placeholder="-"
                               className={`w-full h-11 px-1.5 text-center font-mono text-xs font-bold rounded-lg border transition-all outline-none focus:ring-2 focus:ring-primary focus:border-primary ${
                                 isModified
                                   ? 'bg-amber-500/10 border-amber-500/50 text-amber-600 dark:text-amber-400'
-                                  : Number(cellVal) > 0
+                                  : parseValue(cellVal) > 0 || (cellVal && cellVal.length > 0)
                                   ? 'bg-primary/5 border-primary/30 text-primary font-extrabold'
                                   : 'bg-background/60 border-border/60 text-muted-foreground hover:border-border'
                               }`}
@@ -435,7 +500,7 @@ export const CustomMonthlyRegister: React.FC = () => {
 
                       {/* Row Total Cell */}
                       <td className="sticky right-0 z-10 px-4 py-2.5 text-right font-black text-foreground bg-card border-l border-border/80 min-w-[90px]">
-                        {customerTotals[c.id] || 0}
+                        {formatTotal(customerTotals[c.id] || 0)}
                       </td>
                     </tr>
                   );
@@ -453,17 +518,17 @@ export const CustomMonthlyRegister: React.FC = () => {
                     return (
                       <td
                         key={day}
-                        className={`px-1 py-3 text-center border-r border-border/40 font-mono text-xs font-black min-w-[72px] w-[72px] ${
+                        className={`px-1 py-3 text-center border-r border-border/40 font-mono text-xs font-black min-w-[76px] w-[76px] ${
                           dailySum > 0 ? 'text-primary' : 'text-muted-foreground/40'
                         }`}
                       >
-                        {dailySum > 0 ? dailySum : '-'}
+                        {dailySum > 0 ? formatTotal(dailySum) : '-'}
                       </td>
                     );
                   })}
 
                   <td className="sticky right-0 z-10 px-4 py-3 text-right font-black text-primary bg-secondary border-l border-border/80 text-xs">
-                    {grandTotal}
+                    {formatTotal(grandTotal)}
                   </td>
                 </tr>
               </tbody>
@@ -477,7 +542,7 @@ export const CustomMonthlyRegister: React.FC = () => {
         <div className="flex items-center gap-2">
           <Calculator className="w-4 h-4 text-primary shrink-0" />
           <span>
-            <strong>Pro-tip:</strong> Use <kbd className="px-1.5 py-0.5 bg-secondary text-foreground font-mono rounded border border-border">Enter</kbd> to move focus down the column, or <kbd className="px-1.5 py-0.5 bg-secondary text-foreground font-mono rounded border border-border">Shift + Enter</kbd> / <kbd className="px-1.5 py-0.5 bg-secondary text-foreground font-mono rounded border border-border">↑</kbd> to move up.
+            <strong>Pro-tip:</strong> Enter integers, decimals (e.g. 2.5), or custom text. Use <kbd className="px-1.5 py-0.5 bg-secondary text-foreground font-mono rounded border border-border">Enter</kbd> to move focus down the column. Cells auto-save on exit.
           </span>
         </div>
         <span className="font-semibold text-primary">Total Customers: {customers.length}</span>
