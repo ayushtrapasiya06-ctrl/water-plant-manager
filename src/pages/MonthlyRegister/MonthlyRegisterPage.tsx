@@ -521,9 +521,9 @@ export const MonthlyRegisterPage: React.FC = () => {
                 {customers.map((c, custIndex) => {
                   const cData = gridValues[c.id] || {};
                   return (
-                    <tr key={c.id} className="hover:bg-secondary/20 transition-colors print:avoid-break">
+                    <tr key={c.id} className="group hover:bg-sky-500/15 dark:hover:bg-sky-500/20 transition-colors print:avoid-break">
                       {/* Sticky customer name cell */}
-                      <td className="sticky left-0 z-10 px-4 py-2.5 font-bold bg-card border-r border-border/80 text-foreground min-w-[170px] print:bg-slate-50 print:text-black">
+                      <td className="sticky left-0 z-10 px-4 py-2.5 font-bold bg-card group-hover:bg-slate-800 dark:group-hover:bg-[#1e293b] group-hover:text-sky-400 border-r border-border/80 text-foreground min-w-[170px] transition-colors print:bg-slate-50 print:text-black">
                         <div className="truncate w-36 font-semibold" title={c.name}>
                           {c.name}
                         </div>
@@ -554,7 +554,7 @@ export const MonthlyRegisterPage: React.FC = () => {
                                   ? 'bg-amber-500/10 border-amber-500/50 text-amber-600 dark:text-amber-400'
                                   : parseValue(cellVal) > 0 || (cellVal && cellVal.length > 0)
                                   ? 'bg-primary/10 border-primary/40 text-sky-400 dark:text-sky-300 font-extrabold'
-                                  : 'bg-background/40 border-border/40 text-muted-foreground/60 hover:border-border'
+                                  : 'bg-background/40 border-border/40 text-muted-foreground/60 group-hover:border-sky-500/30 group-hover:bg-background/80 hover:border-primary'
                               }`}
                             />
 
@@ -567,7 +567,7 @@ export const MonthlyRegisterPage: React.FC = () => {
                       })}
 
                       {/* Row total (customer month sum) */}
-                      <td className="sticky right-0 z-10 px-3 py-2.5 text-right font-extrabold text-foreground bg-card border-l border-border/80 min-w-[80px] print:text-black">
+                      <td className="sticky right-0 z-10 px-3 py-2.5 text-right font-extrabold text-foreground bg-card group-hover:bg-slate-800 dark:group-hover:bg-[#1e293b] group-hover:text-sky-400 border-l border-border/80 min-w-[80px] transition-colors print:text-black">
                         {formatTotal(customerTotals[c.id] || 0)}
                       </td>
                     </tr>
