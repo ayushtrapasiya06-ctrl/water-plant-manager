@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import dbService from '../../services/db';
 import type { Customer, DailyEntry, Payment } from '../../types';
 import { compareCustomerNames } from '../../utils/sortUtils';
+import { generateLedgerPDFBlob } from '../../utils/pdfGenerator';
 import { 
   Search, Edit2, Trash2, CheckCircle2, XCircle, 
   MapPin, Phone, ArrowRight, UserPlus, X,
@@ -281,7 +282,7 @@ export const CustomersPage: React.FC = () => {
     }
   };
 
-  const handleWhatsAppShare = () => {
+  const handleWhatsAppShare = async () => {
     if (!detailsCustomer) return;
 
     let filteredEntries = [...customerEntries];
@@ -324,17 +325,54 @@ export const CustomersPage: React.FC = () => {
 ----------------------------------
 Thank you for your business! 🙏`;
 
-    let cleanMobile = detailsCustomer.mobile ? detailsCustomer.mobile.replace(/\D/g, '') : '';
-    if (cleanMobile.length === 10) {
-      cleanMobile = '91' + cleanMobile;
+    try {
+      const pdfBlob = generateLedgerPDFBlob({
+        detailsCustomer,
+        customerEntries,
+        customerPayments,
+        plantName,
+        printRange,
+        printStartDate,
+        printEndDate
+      });
+
+      const fileName = `Ledger_${detailsCustomer.name.replace(/\s+/g, '_')}.pdf`;
+      const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+
+      // If Web Share API supports file sharing (Mobile devices, Safari, Chrome on Android, etc.)
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        await navigator.share({
+          files: [pdfFile],
+          title: `Account Ledger - ${detailsCustomer.name}`,
+          text: message
+        });
+        return;
+      }
+
+      // Fallback for Desktop Browsers: Download PDF and open WhatsApp text prefilled
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(pdfBlob);
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      let cleanMobile = detailsCustomer.mobile ? detailsCustomer.mobile.replace(/\D/g, '') : '';
+      if (cleanMobile.length === 10) {
+        cleanMobile = '91' + cleanMobile;
+      }
+
+      const encodedText = encodeURIComponent(message);
+      const waUrl = cleanMobile
+        ? `https://api.whatsapp.com/send?phone=${cleanMobile}&text=${encodedText}`
+        : `https://api.whatsapp.com/send?text=${encodedText}`;
+
+      window.open(waUrl, '_blank');
+    } catch (err) {
+      if ((err as Error).name !== 'AbortError') {
+        console.error('Error sharing PDF:', err);
+      }
     }
-
-    const encodedText = encodeURIComponent(message);
-    const waUrl = cleanMobile
-      ? `https://api.whatsapp.com/send?phone=${cleanMobile}&text=${encodedText}`
-      : `https://api.whatsapp.com/send?text=${encodedText}`;
-
-    window.open(waUrl, '_blank');
   };
 
 
