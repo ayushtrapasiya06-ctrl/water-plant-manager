@@ -56,7 +56,7 @@ export const CustomersPage: React.FC = () => {
   const [name, setName] = useState('');
   const [mobile, setMobile] = useState('');
   const [address, setAddress] = useState('');
-  const [bottleRate, setBottleRate] = useState<number>(30);
+  const [bottleRate, setBottleRate] = useState<number | ''>(30);
   const [notes, setNotes] = useState('');
   const [active, setActive] = useState(true);
 
@@ -669,9 +669,10 @@ Thank you for your business! 🙏`;
                     type="number"
                     required
                     min="0"
-                    placeholder="e.g. 30"
+                    step="any"
+                    placeholder="e.g. 5.5 or 30"
                     value={bottleRate}
-                    onChange={(e) => setBottleRate(Number(e.target.value))}
+                    onChange={(e) => setBottleRate(e.target.value === '' ? '' : Number(e.target.value))}
                     className="w-full px-4 py-2.5 rounded-xl border border-border bg-input text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary"
                   />
                 </div>

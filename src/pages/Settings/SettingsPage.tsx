@@ -116,10 +116,11 @@ export const SettingsPage: React.FC = () => {
                 id="defaultBottleRate"
                 required
                 min="0"
+                step="any"
                 value={settings.defaultBottleRate}
-                onChange={(e) => setSettings({ ...settings, defaultBottleRate: Number(e.target.value) })}
+                onChange={(e) => setSettings({ ...settings, defaultBottleRate: e.target.value === '' ? 0 : Number(e.target.value) })}
                 className="w-full px-4 py-2.5 rounded-xl border border-border bg-input text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary transition-all"
-                placeholder="e.g. 30"
+                placeholder="e.g. 5.5 or 30"
               />
               <p className="text-[11px] text-muted-foreground">Used as standard billing rate when adding new customers.</p>
             </div>
