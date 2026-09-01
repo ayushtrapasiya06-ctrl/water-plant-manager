@@ -44,9 +44,10 @@ export const CustomersPage: React.FC = () => {
   const [isAddingEntry, setIsAddingEntry] = useState(false);
   const [entryError, setEntryError] = useState<string | null>(null);
 
-  // Print Configuration
+  // Print & Share Configuration
   const [isPrintOpen, setIsPrintOpen] = useState(false);
   const [printRange, setPrintRange] = useState<'all' | 'current_month' | 'custom'>('current_month');
+  const [statementType, setStatementType] = useState<'summary' | 'full_history'>('full_history');
   const [printStartDate, setPrintStartDate] = useState(
     new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().split('T')[0]
   );
@@ -298,6 +299,41 @@ export const CustomersPage: React.FC = () => {
       filteredPayments = filteredPayments.filter(p => p.date >= printStartDate && p.date <= printEndDate);
     }
 
+    interface LedgerItem {
+      id: string;
+      type: 'delivery' | 'payment';
+      quantity?: number;
+      amount?: number;
+      date: string;
+      notes: string;
+      createdAt: string;
+    }
+
+    const ledgerItems: LedgerItem[] = [
+      ...filteredEntries.map(e => ({
+        id: e.id,
+        type: 'delivery' as const,
+        quantity: e.quantity,
+        date: e.date,
+        notes: e.notes,
+        createdAt: e.createdAt
+      })),
+      ...filteredPayments.map(p => ({
+        id: p.id,
+        type: 'payment' as const,
+        amount: p.amount,
+        date: p.date,
+        notes: p.notes,
+        createdAt: p.createdAt
+      }))
+    ];
+
+    ledgerItems.sort((a, b) => {
+      const dDiff = new Date(a.date).getTime() - new Date(b.date).getTime();
+      if (dDiff !== 0) return dDiff;
+      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+    });
+
     const totalJars = filteredEntries.reduce((sum, e) => sum + e.quantity, 0);
     const totalBilled = totalJars * (detailsCustomer?.bottleRate || 0);
     const totalPaid = filteredPayments.reduce((sum, p) => sum + p.amount, 0);
@@ -307,16 +343,18 @@ export const CustomersPage: React.FC = () => {
     if (printRange === 'all') periodStr = 'All-Time';
     else if (printRange === 'custom') periodStr = `${printStartDate} to ${printEndDate}`;
 
-    return { totalJars, totalBilled, totalPaid, balance, periodStr };
+    return { totalJars, totalBilled, totalPaid, balance, periodStr, filtered: ledgerItems };
   };
 
   const handleWhatsAppTextShare = () => {
     if (!detailsCustomer) return;
 
-    const { totalJars, totalBilled, totalPaid, balance, periodStr } = getLedgerSummaryData();
+    const { totalJars, totalBilled, totalPaid, balance, periodStr, filtered } = getLedgerSummaryData();
 
-    const message = `*${plantName.toUpperCase()}*
-📋 *Account Ledger Statement*
+    let message = '';
+    if (statementType === 'summary') {
+      message = `*${plantName.toUpperCase()}*
+📋 *Account Summary Statement*
 
 👤 *Customer:* ${detailsCustomer.name}
 📱 *Mobile:* ${detailsCustomer.mobile || 'N/A'}
@@ -330,6 +368,34 @@ export const CustomersPage: React.FC = () => {
 
 ----------------------------------
 Thank you for your business! 🙏`;
+    } else {
+      const logsText = filtered.map(item => {
+        if (item.type === 'delivery') {
+          const val = (item.quantity || 0) * detailsCustomer.bottleRate;
+          return `• ${item.date}: Delivered ${item.quantity} Jars (₹${val.toLocaleString()})${item.notes ? ` - ${item.notes}` : ''}`;
+        } else {
+          return `• ${item.date}: Payment Received ₹${(item.amount || 0).toLocaleString()}${item.notes ? ` - ${item.notes}` : ''}`;
+        }
+      }).join('\n');
+
+      message = `*${plantName.toUpperCase()}*
+📋 *Full Ledger Transaction History*
+
+👤 *Customer:* ${detailsCustomer.name}
+📱 *Mobile:* ${detailsCustomer.mobile || 'N/A'}
+📅 *Period:* ${periodStr}
+
+--- *ITEMIZED TRANSACTIONS* ---
+${logsText || 'No transaction logs found'}
+
+----------------------------------
+📦 *Total Jars Delivered:* ${totalJars} Jars
+💰 *Total Amount Billed:* ₹${totalBilled.toLocaleString()}
+✅ *Total Paid Amount:* ₹${totalPaid.toLocaleString()}
+⚠️ *Outstanding Balance:* ₹${balance.toLocaleString()}
+
+Thank you for your business! 🙏`;
+    }
 
     let cleanMobile = detailsCustomer.mobile ? detailsCustomer.mobile.replace(/\D/g, '') : '';
     if (cleanMobile.length === 10) {
@@ -350,7 +416,7 @@ Thank you for your business! 🙏`;
     const { totalJars, totalBilled, totalPaid, balance, periodStr } = getLedgerSummaryData();
 
     const message = `*${plantName.toUpperCase()}*
-📋 *Account Ledger Statement*
+📋 *Account Ledger Statement (${statementType === 'summary' ? 'Summary' : 'Full History'})*
 
 👤 *Customer:* ${detailsCustomer.name}
 📱 *Mobile:* ${detailsCustomer.mobile || 'N/A'}
@@ -373,13 +439,13 @@ Thank you for your business! 🙏`;
         plantName,
         printRange,
         printStartDate,
-        printEndDate
+        printEndDate,
+        statementType
       });
 
-      const fileName = `Ledger_${detailsCustomer.name.replace(/\s+/g, '_')}.pdf`;
+      const fileName = `Ledger_${statementType}_${detailsCustomer.name.replace(/\s+/g, '_')}.pdf`;
       const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
 
-      // If Web Share API supports file sharing (Mobile devices, Safari, Chrome on Android, etc.)
       if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
         await navigator.share({
           files: [pdfFile],
@@ -389,7 +455,6 @@ Thank you for your business! 🙏`;
         return;
       }
 
-      // Fallback for Desktop Browsers: Download PDF and open WhatsApp text prefilled
       const link = document.createElement('a');
       link.href = URL.createObjectURL(pdfBlob);
       link.download = fileName;
@@ -1208,6 +1273,34 @@ Thank you for your business! 🙏`;
                 </div>
               )}
 
+              <div className="space-y-2 pt-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Select Statement Format</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStatementType('full_history')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      statementType === 'full_history' 
+                        ? 'border-primary bg-primary/10 text-primary' 
+                        : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
+                    }`}
+                  >
+                    📋 Full Itemized History
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatementType('summary')}
+                    className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                      statementType === 'summary' 
+                        ? 'border-primary bg-primary/10 text-primary' 
+                        : 'border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground'
+                    }`}
+                  >
+                    📊 Summary Totals Only
+                  </button>
+                </div>
+              </div>
+
               <div className="flex flex-col sm:flex-row gap-2 justify-end pt-4 border-t border-border/80 mt-6 font-semibold">
                 <button
                   type="button"
@@ -1263,6 +1356,7 @@ Thank you for your business! 🙏`;
         customerPayments={customerPayments}
         plantName={plantName}
         printRange={printRange}
+        statementType={statementType}
         printStartDate={printStartDate}
         printEndDate={printEndDate}
       />
@@ -1279,6 +1373,7 @@ export const PrintableLedger: React.FC<{
   customerPayments: Payment[];
   plantName: string;
   printRange: 'all' | 'current_month' | 'custom';
+  statementType: 'summary' | 'full_history';
   printStartDate: string;
   printEndDate: string;
 }> = ({
@@ -1287,6 +1382,7 @@ export const PrintableLedger: React.FC<{
   customerPayments,
   plantName,
   printRange,
+  statementType,
   printStartDate,
   printEndDate
 }) => {
@@ -1396,71 +1492,83 @@ export const PrintableLedger: React.FC<{
         </div>
       </div>
 
-      {/* Ledger Table */}
-      <div className="border border-slate-300 rounded-lg overflow-hidden">
-        <table className="w-full text-xs text-left border-collapse">
-          <thead>
-            <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 uppercase tracking-wider text-[10px]">
-              <th className="px-3 py-2.5 font-bold">Date</th>
-              <th className="px-3 py-2.5 font-bold">Description</th>
-              <th className="px-3 py-2.5 text-center font-bold">Jars Count</th>
-              <th className="px-3 py-2.5 text-right font-bold">Debit (Billed)</th>
-              <th className="px-3 py-2.5 text-right font-bold">Credit (Paid)</th>
-              <th className="px-3 py-2.5 text-right font-bold">Running Balance</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {(() => {
-              let runningBal = 0;
-              
-              if (printItems.length === 0) {
-                return (
-                  <tr>
-                    <td colSpan={6} className="px-3 py-6 text-center text-slate-500 italic">
-                      No distribution or payment logs found during this range.
-                    </td>
-                  </tr>
-                );
-              }
-
-              return printItems.map((item) => {
-                let debit = 0;
-                let credit = 0;
-                let desc = '';
+      {statementType === 'full_history' ? (
+        /* Ledger Table */
+        <div className="border border-slate-300 rounded-lg overflow-hidden">
+          <table className="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 uppercase tracking-wider text-[10px]">
+                <th className="px-3 py-2.5 font-bold">Date</th>
+                <th className="px-3 py-2.5 font-bold">Description</th>
+                <th className="px-3 py-2.5 text-center font-bold">Jars Count</th>
+                <th className="px-3 py-2.5 text-right font-bold">Debit (Billed)</th>
+                <th className="px-3 py-2.5 text-right font-bold">Credit (Paid)</th>
+                <th className="px-3 py-2.5 text-right font-bold">Running Balance</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {(() => {
+                let runningBal = 0;
                 
-                if (item.type === 'delivery') {
-                  debit = (item.quantity || 0) * detailsCustomer.bottleRate;
-                  runningBal += debit;
-                  desc = `Water delivery${item.notes ? ` (${item.notes})` : ''}`;
-                } else {
-                  credit = item.amount || 0;
-                  runningBal -= credit;
-                  desc = `Payment received${item.notes ? ` (${item.notes})` : ''}`;
+                if (printItems.length === 0) {
+                  return (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-6 text-center text-slate-500 italic">
+                        No distribution or payment logs found during this range.
+                      </td>
+                    </tr>
+                  );
                 }
 
-                return (
-                  <tr key={item.id} className="hover:bg-slate-50">
-                    <td className="px-3 py-2.5 whitespace-nowrap">{item.date}</td>
-                    <td className="px-3 py-2.5">{desc}</td>
-                    <td className="px-3 py-2.5 text-center">
-                      {item.type === 'delivery' ? `${item.quantity} jars` : '-'}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-slate-800">
-                      {debit > 0 ? `₹${debit.toLocaleString()}` : '-'}
-                    </td>
-                    <td className="px-3 py-2.5 text-right text-emerald-800 font-semibold">
-                      {credit > 0 ? `₹${credit.toLocaleString()}` : '-'}
-                    </td>
-                    <td className={`px-3 py-2.5 text-right font-bold text-slate-800`}>
-                      ₹{runningBal.toLocaleString()}
-                    </td>
-                  </tr>
-                );
-              });
-            })()}
-          </tbody>
-        </table>
-      </div>
+                return printItems.map((item) => {
+                  let debit = 0;
+                  let credit = 0;
+                  let desc = '';
+                  
+                  if (item.type === 'delivery') {
+                    debit = (item.quantity || 0) * detailsCustomer.bottleRate;
+                    runningBal += debit;
+                    desc = `Water delivery${item.notes ? ` (${item.notes})` : ''}`;
+                  } else {
+                    credit = item.amount || 0;
+                    runningBal -= credit;
+                    desc = `Payment received${item.notes ? ` (${item.notes})` : ''}`;
+                  }
+
+                  return (
+                    <tr key={item.id} className="hover:bg-slate-50">
+                      <td className="px-3 py-2.5 whitespace-nowrap">{item.date}</td>
+                      <td className="px-3 py-2.5">{desc}</td>
+                      <td className="px-3 py-2.5 text-center">
+                        {item.type === 'delivery' ? `${item.quantity} jars` : '-'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-slate-800">
+                        {debit > 0 ? `₹${debit.toLocaleString()}` : '-'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right text-emerald-800 font-semibold">
+                        {credit > 0 ? `₹${credit.toLocaleString()}` : '-'}
+                      </td>
+                      <td className={`px-3 py-2.5 text-right font-bold text-slate-800`}>
+                        ₹{runningBal.toLocaleString()}
+                      </td>
+                    </tr>
+                  );
+                });
+              })()}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        /* Summary Box */
+        <div className="border border-slate-300 rounded-lg p-5 bg-slate-50 text-xs space-y-2">
+          <h3 className="font-bold text-slate-800 text-sm">Account Overview Summary</h3>
+          <p className="text-slate-600">• Total Water Jars Delivered: <strong>{totalJarsSupplied} Jars</strong></p>
+          <p className="text-slate-600">• Standard Rate Per Jar: <strong>₹{detailsCustomer.bottleRate}</strong></p>
+          <p className="text-slate-600">• Total Amount Billed: <strong>₹{totalValueBilled.toLocaleString()}</strong></p>
+          <p className="text-slate-600">• Total Payments Received: <strong className="text-emerald-700">₹{totalPaymentsReceived.toLocaleString()}</strong></p>
+          <p className="text-slate-600">• Net Outstanding Balance Due: <strong className="text-rose-700">₹{netBalanceOutstanding.toLocaleString()}</strong></p>
+        </div>
+      )}
 
       {/* Aggregate Balance Statement Box */}
       <div className="flex justify-end mt-5">

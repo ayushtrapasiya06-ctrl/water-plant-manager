@@ -10,6 +10,7 @@ export interface GeneratePDFParams {
   printRange: 'all' | 'current_month' | 'custom';
   printStartDate: string;
   printEndDate: string;
+  statementType?: 'summary' | 'full_history';
 }
 
 export const generateLedgerPDFBlob = (params: GeneratePDFParams): Blob => {
@@ -20,7 +21,8 @@ export const generateLedgerPDFBlob = (params: GeneratePDFParams): Blob => {
     plantName,
     printRange,
     printStartDate,
-    printEndDate
+    printEndDate,
+    statementType = 'full_history'
   } = params;
 
   const doc = new jsPDF({
@@ -90,7 +92,12 @@ export const generateLedgerPDFBlob = (params: GeneratePDFParams): Blob => {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9);
   doc.setTextColor(100, 116, 139);
-  doc.text('WATER DISTRIBUTION ACCOUNT LEDGER STATEMENT', 105, 21, { align: 'center' });
+  doc.text(
+    statementType === 'summary' 
+      ? 'WATER DISTRIBUTION ACCOUNT SUMMARY STATEMENT' 
+      : 'WATER DISTRIBUTION FULL LEDGER TRANSACTION HISTORY',
+    105, 21, { align: 'center' }
+  );
 
   doc.setLineWidth(0.4);
   doc.setDrawColor(30, 41, 59);
@@ -155,64 +162,90 @@ export const generateLedgerPDFBlob = (params: GeneratePDFParams): Blob => {
     doc.text(st.val, x, 64, { align: 'center' });
   });
 
-  // Table Data
-  let runningBal = 0;
-  const tableRows = filtered.map(item => {
-    let debitStr = '-';
-    let creditStr = '-';
-    let desc = '';
+  let finalY = 74;
 
-    if (item.type === 'delivery') {
-      const debit = (item.quantity || 0) * detailsCustomer.bottleRate;
-      runningBal += debit;
-      debitStr = `Rs. ${debit.toLocaleString()}`;
-      desc = `Water delivery${item.notes ? ` (${item.notes})` : ''}`;
-    } else {
-      const credit = item.amount || 0;
-      runningBal -= credit;
-      creditStr = `Rs. ${credit.toLocaleString()}`;
-      desc = `Payment received${item.notes ? ` (${item.notes})` : ''}`;
-    }
+  if (statementType === 'full_history') {
+    // Full itemized table data
+    let runningBal = 0;
+    const tableRows = filtered.map(item => {
+      let debitStr = '-';
+      let creditStr = '-';
+      let desc = '';
 
-    return [
-      item.date,
-      desc,
-      item.type === 'delivery' ? `${item.quantity} jars` : '-',
-      debitStr,
-      creditStr,
-      `Rs. ${runningBal.toLocaleString()}`
-    ];
-  });
+      if (item.type === 'delivery') {
+        const debit = (item.quantity || 0) * detailsCustomer.bottleRate;
+        runningBal += debit;
+        debitStr = `Rs. ${debit.toLocaleString()}`;
+        desc = `Water delivery${item.notes ? ` (${item.notes})` : ''}`;
+      } else {
+        const credit = item.amount || 0;
+        runningBal -= credit;
+        creditStr = `Rs. ${credit.toLocaleString()}`;
+        desc = `Payment received${item.notes ? ` (${item.notes})` : ''}`;
+      }
 
-  autoTable(doc, {
-    startY: 74,
-    head: [['Date', 'Description', 'Jars Count', 'Debit (Billed)', 'Credit (Paid)', 'Running Balance']],
-    body: tableRows.length > 0 ? tableRows : [['-', 'No logs found in date range', '-', '-', '-', '-']],
-    theme: 'grid',
-    headStyles: {
-      fillColor: [30, 41, 59],
-      textColor: [255, 255, 255],
-      fontSize: 8,
-      fontStyle: 'bold',
-      halign: 'left'
-    },
-    columnStyles: {
-      0: { cellWidth: 24 },
-      1: { cellWidth: 'auto' },
-      2: { cellWidth: 22, halign: 'center' },
-      3: { cellWidth: 28, halign: 'right' },
-      4: { cellWidth: 28, halign: 'right' },
-      5: { cellWidth: 32, halign: 'right', fontStyle: 'bold' }
-    },
-    styles: {
-      fontSize: 8,
-      cellPadding: 2.5
-    }
-  });
+      return [
+        item.date,
+        desc,
+        item.type === 'delivery' ? `${item.quantity} jars` : '-',
+        debitStr,
+        creditStr,
+        `Rs. ${runningBal.toLocaleString()}`
+      ];
+    });
+
+    autoTable(doc, {
+      startY: 74,
+      head: [['Date', 'Description', 'Jars Count', 'Debit (Billed)', 'Credit (Paid)', 'Running Balance']],
+      body: tableRows.length > 0 ? tableRows : [['-', 'No logs found in date range', '-', '-', '-', '-']],
+      theme: 'grid',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontSize: 8,
+        fontStyle: 'bold',
+        halign: 'left'
+      },
+      columnStyles: {
+        0: { cellWidth: 24 },
+        1: { cellWidth: 'auto' },
+        2: { cellWidth: 22, halign: 'center' },
+        3: { cellWidth: 28, halign: 'right' },
+        4: { cellWidth: 28, halign: 'right' },
+        5: { cellWidth: 32, halign: 'right', fontStyle: 'bold' }
+      },
+      styles: {
+        fontSize: 8,
+        cellPadding: 2.5
+      }
+    });
+
+    finalY = (doc as any).lastAutoTable.finalY + 6;
+  } else {
+    // Summary Only Box
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(14, 76, 182, 35, 2, 2, 'FD');
+
+    doc.setFontSize(10);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text('STATEMENT ACCOUNT OVERVIEW SUMMARY', 20, 84);
+
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+
+    doc.text(`• Total Water Jars Delivered: ${totalJarsSupplied} Jars`, 20, 92);
+    doc.text(`• Billing Rate Per Jar: Rs. ${detailsCustomer.bottleRate}`, 20, 98);
+    doc.text(`• Total Amount Billed: Rs. ${totalValueBilled.toLocaleString()}`, 20, 104);
+    doc.text(`• Total Payments Received: Rs. ${totalPaymentsReceived.toLocaleString()}`, 110, 92);
+    doc.text(`• Outstanding Balance Due: Rs. ${netBalanceOutstanding.toLocaleString()}`, 110, 98);
+
+    finalY = 120;
+  }
 
   // Summary Outstanding Box
-  const finalY = (doc as any).lastAutoTable.finalY + 6;
-
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
   doc.roundedRect(110, finalY, 86, 22, 2, 2, 'FD');
