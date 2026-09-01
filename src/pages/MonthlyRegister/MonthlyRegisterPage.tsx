@@ -128,13 +128,24 @@ export const MonthlyRegisterPage: React.FC = () => {
     });
   };
 
-  // Enter Key Focus Navigation:
-  // When Enter is pressed in cell (custIndex, day), focus moves down to cell (custIndex + 1, day)
+  // Full 4-Directional Arrow & Enter Key Focus Navigation:
+  // Up/Down/Left/Right arrow keys & Enter navigate across grid cells seamlessly
   const handleKeyDown = (
     e: React.KeyboardEvent<HTMLInputElement>,
     custIndex: number,
     day: number
   ) => {
+    const input = e.currentTarget;
+    const isSelectionFullOrAtEnd = 
+      input.selectionStart === null ||
+      input.selectionStart === input.value.length || 
+      (input.selectionStart === 0 && input.selectionEnd === input.value.length);
+
+    const isSelectionFullOrAtStart = 
+      input.selectionStart === null ||
+      input.selectionStart === 0 || 
+      (input.selectionStart === 0 && input.selectionEnd === input.value.length);
+
     if (e.key === 'Enter' || e.key === 'ArrowDown') {
       e.preventDefault();
       const targetIndex = e.shiftKey && e.key === 'Enter' ? custIndex - 1 : custIndex + 1;
@@ -152,6 +163,42 @@ export const MonthlyRegisterPage: React.FC = () => {
         if (prevInput) {
           prevInput.focus();
           prevInput.select();
+        }
+      }
+    } else if (e.key === 'ArrowRight') {
+      if (isSelectionFullOrAtEnd) {
+        if (day < totalDaysInMonth) {
+          e.preventDefault();
+          const nextInput = inputRefs.current[`${custIndex}_${day + 1}`];
+          if (nextInput) {
+            nextInput.focus();
+            nextInput.select();
+          }
+        } else if (custIndex < customers.length - 1) {
+          e.preventDefault();
+          const nextRowInput = inputRefs.current[`${custIndex + 1}_1`];
+          if (nextRowInput) {
+            nextRowInput.focus();
+            nextRowInput.select();
+          }
+        }
+      }
+    } else if (e.key === 'ArrowLeft') {
+      if (isSelectionFullOrAtStart) {
+        if (day > 1) {
+          e.preventDefault();
+          const prevInput = inputRefs.current[`${custIndex}_${day - 1}`];
+          if (prevInput) {
+            prevInput.focus();
+            prevInput.select();
+          }
+        } else if (custIndex > 0) {
+          e.preventDefault();
+          const prevRowInput = inputRefs.current[`${custIndex - 1}_${totalDaysInMonth}`];
+          if (prevRowInput) {
+            prevRowInput.focus();
+            prevRowInput.select();
+          }
         }
       }
     }
