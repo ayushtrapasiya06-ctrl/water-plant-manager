@@ -6,7 +6,7 @@ import { generateLedgerPDFBlob } from '../../utils/pdfGenerator';
 import { 
   Search, Edit2, Trash2, CheckCircle2, XCircle, 
   MapPin, Phone, ArrowRight, UserPlus, X,
-  Printer, History, Clock, Plus
+  Printer, History, Clock, Plus, FileText
 } from 'lucide-react';
 
 const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = "w-4 h-4" }) => (
@@ -282,9 +282,7 @@ export const CustomersPage: React.FC = () => {
     }
   };
 
-  const handleWhatsAppShare = async () => {
-    if (!detailsCustomer) return;
-
+  const getLedgerSummaryData = () => {
     let filteredEntries = [...customerEntries];
     let filteredPayments = [...customerPayments];
 
@@ -301,13 +299,55 @@ export const CustomersPage: React.FC = () => {
     }
 
     const totalJars = filteredEntries.reduce((sum, e) => sum + e.quantity, 0);
-    const totalBilled = totalJars * detailsCustomer.bottleRate;
+    const totalBilled = totalJars * (detailsCustomer?.bottleRate || 0);
     const totalPaid = filteredPayments.reduce((sum, p) => sum + p.amount, 0);
     const balance = totalBilled - totalPaid;
 
     let periodStr = 'Current Month';
     if (printRange === 'all') periodStr = 'All-Time';
     else if (printRange === 'custom') periodStr = `${printStartDate} to ${printEndDate}`;
+
+    return { totalJars, totalBilled, totalPaid, balance, periodStr };
+  };
+
+  const handleWhatsAppTextShare = () => {
+    if (!detailsCustomer) return;
+
+    const { totalJars, totalBilled, totalPaid, balance, periodStr } = getLedgerSummaryData();
+
+    const message = `*${plantName.toUpperCase()}*
+📋 *Account Ledger Statement*
+
+👤 *Customer:* ${detailsCustomer.name}
+📱 *Mobile:* ${detailsCustomer.mobile || 'N/A'}
+📅 *Period:* ${periodStr}
+
+📦 *Total Jars Delivered:* ${totalJars} Jars
+💵 *Rate:* ₹${detailsCustomer.bottleRate} / Jar
+💰 *Total Amount Billed:* ₹${totalBilled.toLocaleString()}
+✅ *Total Paid Amount:* ₹${totalPaid.toLocaleString()}
+⚠️ *Outstanding Balance:* ₹${balance.toLocaleString()}
+
+----------------------------------
+Thank you for your business! 🙏`;
+
+    let cleanMobile = detailsCustomer.mobile ? detailsCustomer.mobile.replace(/\D/g, '') : '';
+    if (cleanMobile.length === 10) {
+      cleanMobile = '91' + cleanMobile;
+    }
+
+    const encodedText = encodeURIComponent(message);
+    const waUrl = cleanMobile
+      ? `https://api.whatsapp.com/send?phone=${cleanMobile}&text=${encodedText}`
+      : `https://api.whatsapp.com/send?text=${encodedText}`;
+
+    window.open(waUrl, '_blank');
+  };
+
+  const handleWhatsAppPDFShare = async () => {
+    if (!detailsCustomer) return;
+
+    const { totalJars, totalBilled, totalPaid, balance, periodStr } = getLedgerSummaryData();
 
     const message = `*${plantName.toUpperCase()}*
 📋 *Account Ledger Statement*
@@ -778,12 +818,20 @@ Thank you for your business! 🙏`;
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={handleWhatsAppShare}
+                    onClick={handleWhatsAppTextShare}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-all cursor-pointer"
-                    title="Share Ledger Statement on WhatsApp"
+                    title="Send Summary Text directly to WhatsApp"
                   >
                     <WhatsAppIcon className="w-3.5 h-3.5" />
-                    <span>WhatsApp</span>
+                    <span>WA Text</span>
+                  </button>
+                  <button
+                    onClick={handleWhatsAppPDFShare}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold shadow-sm transition-all cursor-pointer"
+                    title="Share PDF Statement file on WhatsApp"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Share PDF</span>
                   </button>
                   <button
                     onClick={() => setIsPrintOpen(true)}
@@ -1163,18 +1211,29 @@ Thank you for your business! 🙏`;
                 <button
                   type="button"
                   onClick={() => setIsPrintOpen(false)}
-                  className="px-4 py-2.5 rounded-xl border border-border text-muted-foreground hover:bg-secondary text-xs cursor-pointer font-bold"
+                  className="px-3.5 py-2.5 rounded-xl border border-border text-muted-foreground hover:bg-secondary text-xs cursor-pointer font-bold"
                 >
                   Cancel
                 </button>
 
                 <button
                   type="button"
-                  onClick={handleWhatsAppShare}
-                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-md shadow-emerald-600/20 text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                  onClick={handleWhatsAppTextShare}
+                  className="px-3.5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-md shadow-emerald-600/20 text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                  title="Send Summary Text directly to customer WhatsApp"
                 >
                   <WhatsAppIcon className="w-4 h-4" />
-                  <span>WhatsApp Share</span>
+                  <span>WhatsApp Text</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleWhatsAppPDFShare}
+                  className="px-3.5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold shadow-md shadow-teal-600/20 text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                  title="Share PDF file on WhatsApp"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Share PDF</span>
                 </button>
 
                 <button
@@ -1185,7 +1244,7 @@ Thank you for your business! 🙏`;
                       window.print();
                     }, 100);
                   }}
-                  className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold shadow-md shadow-primary/10 hover:shadow-primary/20 text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold shadow-md shadow-primary/10 hover:shadow-primary/20 text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Print Now</span>
