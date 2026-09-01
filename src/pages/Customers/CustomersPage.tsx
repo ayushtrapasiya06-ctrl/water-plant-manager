@@ -8,6 +8,13 @@ import {
   Printer, History, Clock, Plus
 } from 'lucide-react';
 
+const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = "w-4 h-4" }) => (
+  <svg className={`${className} fill-current`} viewBox="0 0 24 24">
+    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.461c-1.852 0-3.666-.499-5.257-1.448l-.377-.225-3.905 1.024 1.042-3.807-.247-.393c-1.043-1.66-1.594-3.593-1.594-5.576 0-5.772 4.697-10.468 10.47-10.468 2.796 0 5.424 1.09 7.4 3.067 1.977 1.977 3.064 4.604 3.064 7.4 0 5.774-4.697 10.471-10.469 10.471m0-22.371C5.463-.528 0 4.935 0 11.704c0 2.164.564 4.278 1.636 6.139L0 24l6.326-1.658c1.8 1.026 3.844 1.568 5.923 1.568 6.786 0 12.313-5.527 12.313-12.306C24.562 4.935 19.034-.528 12.051-.528" />
+  </svg>
+);
+
+
 export const CustomersPage: React.FC = () => {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -273,6 +280,63 @@ export const CustomersPage: React.FC = () => {
       console.error(err);
     }
   };
+
+  const handleWhatsAppShare = () => {
+    if (!detailsCustomer) return;
+
+    let filteredEntries = [...customerEntries];
+    let filteredPayments = [...customerPayments];
+
+    if (printRange === 'current_month') {
+      const today = new Date();
+      const currentYear = today.getFullYear();
+      const currentMonth = (today.getMonth() + 1).toString().padStart(2, '0');
+      const prefix = `${currentYear}-${currentMonth}`;
+      filteredEntries = filteredEntries.filter(e => e.date.startsWith(prefix));
+      filteredPayments = filteredPayments.filter(p => p.date.startsWith(prefix));
+    } else if (printRange === 'custom') {
+      filteredEntries = filteredEntries.filter(e => e.date >= printStartDate && e.date <= printEndDate);
+      filteredPayments = filteredPayments.filter(p => p.date >= printStartDate && p.date <= printEndDate);
+    }
+
+    const totalJars = filteredEntries.reduce((sum, e) => sum + e.quantity, 0);
+    const totalBilled = totalJars * detailsCustomer.bottleRate;
+    const totalPaid = filteredPayments.reduce((sum, p) => sum + p.amount, 0);
+    const balance = totalBilled - totalPaid;
+
+    let periodStr = 'Current Month';
+    if (printRange === 'all') periodStr = 'All-Time';
+    else if (printRange === 'custom') periodStr = `${printStartDate} to ${printEndDate}`;
+
+    const message = `*${plantName.toUpperCase()}*
+📋 *Account Ledger Statement*
+
+👤 *Customer:* ${detailsCustomer.name}
+📱 *Mobile:* ${detailsCustomer.mobile || 'N/A'}
+📅 *Period:* ${periodStr}
+
+📦 *Total Jars Delivered:* ${totalJars} Jars
+💵 *Rate:* ₹${detailsCustomer.bottleRate} / Jar
+💰 *Total Amount Billed:* ₹${totalBilled.toLocaleString()}
+✅ *Total Paid Amount:* ₹${totalPaid.toLocaleString()}
+⚠️ *Outstanding Balance:* ₹${balance.toLocaleString()}
+
+----------------------------------
+Thank you for your business! 🙏`;
+
+    let cleanMobile = detailsCustomer.mobile ? detailsCustomer.mobile.replace(/\D/g, '') : '';
+    if (cleanMobile.length === 10) {
+      cleanMobile = '91' + cleanMobile;
+    }
+
+    const encodedText = encodeURIComponent(message);
+    const waUrl = cleanMobile
+      ? `https://api.whatsapp.com/send?phone=${cleanMobile}&text=${encodedText}`
+      : `https://api.whatsapp.com/send?text=${encodedText}`;
+
+    window.open(waUrl, '_blank');
+  };
+
 
   // Filters and search logic
   const filteredCustomers = customers.filter(c => {
@@ -676,6 +740,14 @@ export const CustomersPage: React.FC = () => {
                 </div>
                 <div className="flex items-center gap-2">
                   <button
+                    onClick={handleWhatsAppShare}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition-all cursor-pointer"
+                    title="Share Ledger Statement on WhatsApp"
+                  >
+                    <WhatsAppIcon className="w-3.5 h-3.5" />
+                    <span>WhatsApp</span>
+                  </button>
+                  <button
                     onClick={() => setIsPrintOpen(true)}
                     className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-secondary text-foreground text-xs font-semibold shadow-sm transition-all cursor-pointer"
                   >
@@ -1049,7 +1121,7 @@ export const CustomersPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex gap-3 justify-end pt-4 border-t border-border/80 mt-6 font-semibold">
+              <div className="flex flex-col sm:flex-row gap-2 justify-end pt-4 border-t border-border/80 mt-6 font-semibold">
                 <button
                   type="button"
                   onClick={() => setIsPrintOpen(false)}
@@ -1057,6 +1129,16 @@ export const CustomersPage: React.FC = () => {
                 >
                   Cancel
                 </button>
+
+                <button
+                  type="button"
+                  onClick={handleWhatsAppShare}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-md shadow-emerald-600/20 text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                >
+                  <WhatsAppIcon className="w-4 h-4" />
+                  <span>WhatsApp Share</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => {
@@ -1065,7 +1147,7 @@ export const CustomersPage: React.FC = () => {
                       window.print();
                     }, 100);
                   }}
-                  className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold shadow-md shadow-primary/10 hover:shadow-primary/20 text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-5 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold shadow-md shadow-primary/10 hover:shadow-primary/20 text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Print Now</span>
