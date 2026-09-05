@@ -32,7 +32,7 @@ export const LoginPage: React.FC = () => {
     if (success) {
       navigate('/', { replace: true });
     } else {
-      setError('Invalid email or password. Hint: check the documentation credentials.');
+      setError('Invalid email or password.');
     }
   };
 
@@ -147,17 +147,6 @@ export const LoginPage: React.FC = () => {
               )}
             </button>
           </form>
-
-          {/* Credentials Info Helper */}
-          <div className="mt-8 pt-6 border-t border-border/80 text-center">
-            <span className="text-xs text-muted-foreground">
-              Demo Credentials:
-            </span>
-            <div className="flex items-center justify-center gap-4 mt-2 text-xs font-semibold text-foreground">
-              <span>Email: <code className="bg-secondary px-1.5 py-0.5 rounded text-[11px]">ayush@gmail.com</code></span>
-              <span>PIN: <code className="bg-secondary px-1.5 py-0.5 rounded text-[11px]">0006</code></span>
-            </div>
-          </div>
         </div>
       </div>
     </div>
