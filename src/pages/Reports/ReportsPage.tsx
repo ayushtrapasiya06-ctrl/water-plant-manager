@@ -343,7 +343,7 @@ export const ReportsPage: React.FC = () => {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 no-print">
         <div className="bg-card p-3 px-4 rounded-2xl border border-border/80 shadow-sm">
           <span className="text-[10px] font-bold text-muted-foreground uppercase">Total Distribution</span>
-          <h4 className="text-lg font-black text-foreground mt-1">{aggregates.jarsSum} jars</h4>
+          <h4 className="text-lg font-black text-foreground mt-1">{aggregates.jarsSum}</h4>
         </div>
         <div className="bg-card p-3 px-4 rounded-2xl border border-border/80 shadow-sm">
           <span className="text-[10px] font-bold text-muted-foreground uppercase">Total Bills Value</span>

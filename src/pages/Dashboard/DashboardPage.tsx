@@ -292,7 +292,7 @@ export const DashboardPage: React.FC = () => {
                       <span className="text-[10px] text-muted-foreground">{entry.date} {entry.notes && `• ${entry.notes}`}</span>
                     </div>
                     <span className="px-2 py-0.5 rounded bg-primary/10 text-primary font-black">
-                      {entry.quantity} Jars
+                      {entry.quantity}
                     </span>
                   </div>
                 ))}

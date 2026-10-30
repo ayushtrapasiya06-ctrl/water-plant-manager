@@ -360,8 +360,8 @@ export const CustomersPage: React.FC = () => {
 📱 *Mobile:* ${detailsCustomer.mobile || 'N/A'}
 📅 *Period:* ${periodStr}
 
-📦 *Total Jars Delivered:* ${totalJars} Jars
-💵 *Rate:* ₹${detailsCustomer.bottleRate} / Jar
+📦 *Total Jars Delivered:* ${totalJars}
+💵 *Rate:* ₹${detailsCustomer.bottleRate}
 💰 *Total Amount Billed:* ₹${totalBilled.toLocaleString()}
 ✅ *Total Paid Amount:* ₹${totalPaid.toLocaleString()}
 ⚠️ *Outstanding Balance:* ₹${balance.toLocaleString()}
@@ -372,7 +372,7 @@ Thank you for your business! 🙏`;
       const logsText = filtered.map(item => {
         if (item.type === 'delivery') {
           const val = (item.quantity || 0) * detailsCustomer.bottleRate;
-          return `• ${item.date}: Delivered ${item.quantity} Jars (₹${val.toLocaleString()})${item.notes ? ` - ${item.notes}` : ''}`;
+          return `• ${item.date}: Delivered ${item.quantity} (₹${val.toLocaleString()})${item.notes ? ` - ${item.notes}` : ''}`;
         } else {
           return `• ${item.date}: Payment Received ₹${(item.amount || 0).toLocaleString()}${item.notes ? ` - ${item.notes}` : ''}`;
         }
@@ -389,7 +389,7 @@ Thank you for your business! 🙏`;
 ${logsText || 'No transaction logs found'}
 
 ----------------------------------
-📦 *Total Jars Delivered:* ${totalJars} Jars
+📦 *Total Jars Delivered:* ${totalJars}
 💰 *Total Amount Billed:* ₹${totalBilled.toLocaleString()}
 ✅ *Total Paid Amount:* ₹${totalPaid.toLocaleString()}
 ⚠️ *Outstanding Balance:* ₹${balance.toLocaleString()}
@@ -422,8 +422,8 @@ Thank you for your business! 🙏`;
 📱 *Mobile:* ${detailsCustomer.mobile || 'N/A'}
 📅 *Period:* ${periodStr}
 
-📦 *Total Jars Delivered:* ${totalJars} Jars
-💵 *Rate:* ₹${detailsCustomer.bottleRate} / Jar
+📦 *Total Jars Delivered:* ${totalJars}
+💵 *Rate:* ₹${detailsCustomer.bottleRate}
 💰 *Total Amount Billed:* ₹${totalBilled.toLocaleString()}
 ✅ *Total Paid Amount:* ₹${totalPaid.toLocaleString()}
 ⚠️ *Outstanding Balance:* ₹${balance.toLocaleString()}
@@ -962,7 +962,7 @@ Thank you for your business! 🙏`;
                       <div className="grid grid-cols-2 gap-3">
                         <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
                           <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Total Delivered</span>
-                          <h4 className="text-2xl font-black text-foreground mt-1">{totalBottles} <span className="text-xs font-normal text-muted-foreground">jars</span></h4>
+                          <h4 className="text-2xl font-black text-foreground mt-1">{totalBottles}</h4>
                         </div>
                         <div className="bg-card border border-border/80 rounded-2xl p-4 shadow-sm flex flex-col justify-between">
                           <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Total Amount</span>
@@ -1130,7 +1130,7 @@ Thank you for your business! 🙏`;
                                         <span className={`text-xs font-bold ${
                                           item.type === 'payment' ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'
                                         }`}>
-                                          {item.type === 'delivery' ? `Delivered ${item.quantity} Jars` : `Payment Received`}
+                                          {item.type === 'delivery' ? `Delivered ${item.quantity}` : `Payment Received`}
                                         </span>
                                         <span className="text-[10px] text-muted-foreground whitespace-nowrap">
                                           {item.date}
@@ -1139,7 +1139,7 @@ Thank you for your business! 🙏`;
                                       
                                       {item.type === 'delivery' && (
                                         <p className="text-[10px] text-muted-foreground">
-                                          Rate: ₹{detailsCustomer.bottleRate} / Jar • Value: ₹{(item.quantity! * detailsCustomer.bottleRate).toLocaleString()}
+                                          Rate: ₹{detailsCustomer.bottleRate} • Value: ₹{(item.quantity! * detailsCustomer.bottleRate).toLocaleString()}
                                         </p>
                                       )}
                                       
@@ -1557,7 +1557,7 @@ export const PrintableLedger: React.FC<{
         /* Summary Box */
         <div className="border border-slate-300 rounded-lg p-5 bg-slate-50 text-xs space-y-2">
           <h3 className="font-bold text-slate-800 text-sm">Account Overview Summary</h3>
-          <p className="text-slate-600">• Total Water Jars Delivered: <strong>{totalJarsSupplied} Jars</strong></p>
+          <p className="text-slate-600">• Total Water Jars Delivered: <strong>{totalJarsSupplied}</strong></p>
           <p className="text-slate-600">• Standard Rate Per Jar: <strong>₹{detailsCustomer.bottleRate}</strong></p>
           <p className="text-slate-600">• Total Amount Billed: <strong>₹{totalValueBilled.toLocaleString()}</strong></p>
           <p className="text-slate-600">• Total Payments Received: <strong className="text-emerald-700">₹{totalPaymentsReceived.toLocaleString()}</strong></p>

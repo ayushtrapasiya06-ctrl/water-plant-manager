@@ -229,7 +229,7 @@ export const DailySummaryPage: React.FC = () => {
                 {grandTotalDeliveriesCount} separate delivery slots
               </div>
               <div className="col-span-3 sm:col-span-2 text-right text-base text-primary print:text-black">
-                {grandTotalBottles} jars
+                {grandTotalBottles}
               </div>
             </div>
 

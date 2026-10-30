@@ -230,7 +230,7 @@ export const generateLedgerPDFBlob = (params: GeneratePDFParams): Blob => {
     doc.setFont('helvetica', 'normal');
     doc.setTextColor(71, 85, 105);
 
-    doc.text(`• Total Water Jars Delivered: ${totalJarsSupplied} Jars`, 20, 92);
+    doc.text(`• Total Water Jars Delivered: ${totalJarsSupplied}`, 20, 92);
     doc.text(`• Billing Rate Per Jar: Rs. ${detailsCustomer.bottleRate}`, 20, 98);
     doc.text(`• Total Amount Billed: Rs. ${totalValueBilled.toLocaleString()}`, 20, 104);
     doc.text(`• Total Payments Received: Rs. ${totalPaymentsReceived.toLocaleString()}`, 110, 92);
