@@ -170,24 +170,20 @@ export const generateLedgerPDFBlob = (params: GeneratePDFParams): Blob => {
     const tableRows = filtered.map(item => {
       let debitStr = '-';
       let creditStr = '-';
-      let desc = '';
 
       if (item.type === 'delivery') {
         const debit = (item.quantity || 0) * detailsCustomer.bottleRate;
         runningBal += debit;
         debitStr = `Rs. ${debit.toLocaleString()}`;
-        desc = `Water delivery${item.notes ? ` (${item.notes})` : ''}`;
       } else {
         const credit = item.amount || 0;
         runningBal -= credit;
         creditStr = `Rs. ${credit.toLocaleString()}`;
-        desc = `Payment received${item.notes ? ` (${item.notes})` : ''}`;
       }
 
       return [
         item.date,
-        desc,
-        item.type === 'delivery' ? `${item.quantity} jars` : '-',
+        item.type === 'delivery' ? `${item.quantity ?? 0}` : '-',
         debitStr,
         creditStr,
         `Rs. ${runningBal.toLocaleString()}`
@@ -196,23 +192,21 @@ export const generateLedgerPDFBlob = (params: GeneratePDFParams): Blob => {
 
     autoTable(doc, {
       startY: 74,
-      head: [['Date', 'Description', 'Jars Count', 'Debit (Billed)', 'Credit (Paid)', 'Running Balance']],
-      body: tableRows.length > 0 ? tableRows : [['-', 'No logs found in date range', '-', '-', '-', '-']],
+      head: [['Date', 'Jars Count', 'Debit (Billed)', 'Credit (Paid)', 'Running Balance']],
+      body: tableRows.length > 0 ? tableRows : [['-', '-', '-', '-', '-']],
       theme: 'grid',
       headStyles: {
         fillColor: [30, 41, 59],
         textColor: [255, 255, 255],
         fontSize: 8,
-        fontStyle: 'bold',
-        halign: 'left'
+        fontStyle: 'bold'
       },
       columnStyles: {
-        0: { cellWidth: 24 },
-        1: { cellWidth: 'auto' },
-        2: { cellWidth: 22, halign: 'center' },
-        3: { cellWidth: 28, halign: 'right' },
-        4: { cellWidth: 28, halign: 'right' },
-        5: { cellWidth: 32, halign: 'right', fontStyle: 'bold' }
+        0: { cellWidth: 34, halign: 'left' },
+        1: { cellWidth: 30, halign: 'center' },
+        2: { cellWidth: 38, halign: 'right' },
+        3: { cellWidth: 38, halign: 'right' },
+        4: { cellWidth: 42, halign: 'right', fontStyle: 'bold' }
       },
       styles: {
         fontSize: 8,

@@ -1499,7 +1499,6 @@ export const PrintableLedger: React.FC<{
             <thead>
               <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 uppercase tracking-wider text-[10px]">
                 <th className="px-3 py-2.5 font-bold">Date</th>
-                <th className="px-3 py-2.5 font-bold">Description</th>
                 <th className="px-3 py-2.5 text-center font-bold">Jars Count</th>
                 <th className="px-3 py-2.5 text-right font-bold">Debit (Billed)</th>
                 <th className="px-3 py-2.5 text-right font-bold">Credit (Paid)</th>
@@ -1513,7 +1512,7 @@ export const PrintableLedger: React.FC<{
                 if (printItems.length === 0) {
                   return (
                     <tr>
-                      <td colSpan={6} className="px-3 py-6 text-center text-slate-500 italic">
+                      <td colSpan={5} className="px-3 py-6 text-center text-slate-500 italic">
                         No distribution or payment logs found during this range.
                       </td>
                     </tr>
@@ -1523,24 +1522,20 @@ export const PrintableLedger: React.FC<{
                 return printItems.map((item) => {
                   let debit = 0;
                   let credit = 0;
-                  let desc = '';
                   
                   if (item.type === 'delivery') {
                     debit = (item.quantity || 0) * detailsCustomer.bottleRate;
                     runningBal += debit;
-                    desc = `Water delivery${item.notes ? ` (${item.notes})` : ''}`;
                   } else {
                     credit = item.amount || 0;
                     runningBal -= credit;
-                    desc = `Payment received${item.notes ? ` (${item.notes})` : ''}`;
                   }
 
                   return (
                     <tr key={item.id} className="hover:bg-slate-50">
                       <td className="px-3 py-2.5 whitespace-nowrap">{item.date}</td>
-                      <td className="px-3 py-2.5">{desc}</td>
                       <td className="px-3 py-2.5 text-center">
-                        {item.type === 'delivery' ? `${item.quantity} jars` : '-'}
+                        {item.type === 'delivery' ? (item.quantity ?? 0) : '-'}
                       </td>
                       <td className="px-3 py-2.5 text-right text-slate-800">
                         {debit > 0 ? `₹${debit.toLocaleString()}` : '-'}
